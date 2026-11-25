@@ -1,0 +1,312 @@
+{
+  "704.939.56": {
+    "category": "desk",
+    "name": "TORALD desk",
+    "width": 65,
+    "depth": 40,
+    "height": 75,
+    "price": 2490,
+    "quality": 58,
+    "url": "https://www.ikea.com/in/en/p/torald-desk-white-70493956/"
+  },
+  "503.617.54": {
+    "category": "desk",
+    "name": "MALM desk",
+    "width": 140,
+    "depth": 65,
+    "height": 73,
+    "price": 15990,
+    "quality": 99,
+    "url": "https://www.ikea.com/in/en/p/malm-desk-white-50361754/"
+  },
+  "404.640.50": {
+    "category": "lamp",
+    "name": "TÅGARP floor uplighter",
+    "width": 24,
+    "depth": 24,
+    "height": 180,
+    "price": 1490,
+    "quality": 78,
+    "url": "https://www.ikea.com/in/en/p/tagarp-floor-uplighter-black-white-40464050/"
+  },
+  "003.074.82": {
+    "category": "rug",
+    "name": "LOHALS rug (80 × 150 cm)",
+    "width": 80,
+    "depth": 150,
+    "height": 1,
+    "price": 1990,
+    "quality": 78,
+    "url": "https://www.ikea.com/in/en/p/lohals-rug-flatwoven-natural-00307482/"
+  },
+  "004.567.59": {
+    "category": "rug",
+    "name": "TIPHEDE rug (120 × 180 cm)",
+    "width": 120,
+    "depth": 180,
+    "height": 1,
+    "price": 899,
+    "quality": 76,
+    "url": "https://www.ikea.com/in/en/p/tiphede-rug-flatwoven-natural-black-00456759/"
+  },
+  "204.935.48": {
+    "category": "chair",
+    "name": "RENBERGET swivel chair",
+    "width": 67,
+    "depth": 67,
+    "height": 111,
+    "price": 6990,
+    "quality": 86,
+    "url": "https://www.ikea.com/in/en/p/renberget-swivel-chair-bomstad-black-20493548/"
+  },
+  "304.890.32": {
+    "category": "chair",
+    "name": "FLINTAN office chair",
+    "width": 71,
+    "depth": 71,
+    "height": 114,
+    "price": 7990,
+    "quality": 97,
+    "url": "https://www.ikea.com/in/en/p/flintan-office-chair-black-30489032/"
+  },
+  "805.763.19": {
+    "category": "table",
+    "name": "KNARREVIK bedside table",
+    "width": 37,
+    "depth": 28,
+    "height": 45,
+    "price": 899,
+    "quality": 85,
+    "url": "https://www.ikea.com/in/en/p/knarrevik-bedside-table-black-80576319/"
+  },
+  "803.529.27": {
+    "category": "table",
+    "name": "LACK side table",
+    "width": 55,
+    "depth": 55,
+    "height": 45,
+    "price": 1990,
+    "quality": 96,
+    "url": "https://www.ikea.com/in/en/p/lack-side-table-black-brown-80352927/"
+  },
+  "605.086.42": {
+    "category": "shelf",
+    "name": "BILLY bookcase",
+    "width": 40,
+    "depth": 28,
+    "height": 202,
+    "price": 6990,
+    "quality": 92,
+    "url": "https://www.ikea.com/in/en/p/billy-bookcase-brown-walnut-effect-60508642/"
+  },
+  "703.518.86": {
+    "category": "shelf",
+    "name": "KALLAX shelving unit",
+    "width": 77,
+    "depth": 39,
+    "height": 77,
+    "price": 5990,
+    "quality": 96,
+    "url": "https://www.ikea.com/in/en/p/kallax-shelving-unit-white-70351886/"
+  },
+  "204.050.47": {
+    "category": "lamp",
+    "name": "LAUTERS floor lamp",
+    "width": 62,
+    "depth": 62,
+    "height": 151,
+    "price": 6990,
+    "quality": 95,
+    "url": "https://www.ikea.com/in/en/p/lauters-floor-lamp-ash-white-20405047/"
+  },
+  "004.268.33": {
+    "category": "rug",
+    "name": "STOENSE rug (170 × 240 cm)",
+    "width": 170,
+    "depth": 240,
+    "height": 2,
+    "price": 9990,
+    "quality": 100,
+    "url": "https://www.ikea.com/in/en/p/stoense-rug-low-pile-medium-grey-00426833/"
+  },
+  "204.268.32": {
+    "category": "rug",
+    "name": "STOENSE rug (200 × 300 cm)",
+    "width": 200,
+    "depth": 300,
+    "height": 2,
+    "price": 14990,
+    "quality": 99,
+    "url": "https://www.ikea.com/in/en/p/stoense-rug-low-pile-medium-grey-20426832/"
+  },
+  "204.926.76": {
+    "category": "bed",
+    "name": "KLEPPSTAD bed frame (140 cm)",
+    "width": 146,
+    "depth": 207,
+    "height": 86,
+    "price": 10990,
+    "quality": 82,
+    "url": "https://www.ikea.com/in/en/p/kleppstad-bed-frame-white-vissle-beige-20492676/"
+  },
+  "305.046.31": {
+    "category": "bed",
+    "name": "KLEPPSTAD bed frame (160 cm)",
+    "width": 166,
+    "depth": 207,
+    "height": 86,
+    "price": 12990,
+    "quality": 100,
+    "url": "https://www.ikea.com/in/en/p/kleppstad-bed-frame-white-vissle-beige-30504631/"
+  },
+  "803.542.81": {
+    "category": "desk",
+    "name": "MICKE desk (73 cm)",
+    "width": 73,
+    "depth": 50,
+    "height": 75,
+    "price": 5990,
+    "quality": 76,
+    "url": "https://www.ikea.com/in/en/p/micke-desk-white-80354281/"
+  },
+  "803.542.76": {
+    "category": "desk",
+    "name": "MICKE desk (105 cm)",
+    "width": 105,
+    "depth": 50,
+    "height": 75,
+    "price": 10990,
+    "quality": 100,
+    "url": "https://www.ikea.com/in/en/p/micke-desk-white-80354276/"
+  },
+  "104.372.37": {
+    "category": "wardrobe",
+    "name": "KLEPPSTAD wardrobe (2 doors)",
+    "width": 79,
+    "depth": 55,
+    "height": 176,
+    "price": 9990,
+    "quality": 76,
+    "url": "https://www.ikea.com/in/en/p/kleppstad-wardrobe-with-2-doors-white-10437237/"
+  },
+  "104.079.28": {
+    "category": "wardrobe",
+    "name": "BRIMNES wardrobe (3 doors)",
+    "width": 117,
+    "depth": 50,
+    "height": 190,
+    "price": 16990,
+    "quality": 100,
+    "url": "https://www.ikea.com/in/en/p/brimnes-wardrobe-with-3-doors-white-10407928/"
+  },
+  "804.417.59": {
+    "category": "wardrobe",
+    "name": "KLEPPSTAD wardrobe (3 doors)",
+    "width": 117,
+    "depth": 55,
+    "height": 176,
+    "price": 12990,
+    "quality": 83,
+    "url": "https://www.ikea.com/in/en/p/kleppstad-wardrobe-with-3-doors-white-80441759/"
+  },
+  "304.372.41": {
+    "category": "wardrobe",
+    "name": "KLEPPSTAD sliding-door wardrobe",
+    "width": 117,
+    "depth": 55,
+    "height": 176,
+    "price": 15990,
+    "quality": 89,
+    "url": "https://www.ikea.com/in/en/p/kleppstad-wardrobe-with-sliding-doors-white-30437241/"
+  },
+  "905.220.38": {
+    "category": "shelf",
+    "name": "BILLY low bookcase (40 cm)",
+    "width": 40,
+    "depth": 28,
+    "height": 106,
+    "price": 2990,
+    "quality": 79,
+    "url": "https://www.ikea.com/in/en/p/billy-bookcase-white-90522038/"
+  },
+  "705.220.44": {
+    "category": "shelf",
+    "name": "BILLY low bookcase (80 cm)",
+    "width": 80,
+    "depth": 28,
+    "height": 106,
+    "price": 4990,
+    "quality": 90,
+    "url": "https://www.ikea.com/in/en/p/billy-bookcase-white-70522044/"
+  },
+  "302.146.79": {
+    "category": "shelf",
+    "name": "VITTSJÖ shelving unit",
+    "width": 51,
+    "depth": 36,
+    "height": 175,
+    "price": 3990,
+    "quality": 88,
+    "url": "https://www.ikea.com/in/en/p/vittsjoe-shelving-unit-black-brown-glass-30214679/"
+  },
+  "003.540.63": {
+    "category": "table",
+    "name": "BRIMNES bedside table",
+    "width": 39,
+    "depth": 41,
+    "height": 53,
+    "price": 3290,
+    "quality": 99,
+    "url": "https://www.ikea.com/in/en/p/brimnes-bedside-table-white-00354063/"
+  },
+  "203.674.46": {
+    "category": "table",
+    "name": "SONGESAND bedside table",
+    "width": 42,
+    "depth": 40,
+    "height": 55,
+    "price": 3990,
+    "quality": 95,
+    "url": "https://www.ikea.com/in/en/p/songesand-bedside-table-white-20367446/"
+  },
+  "503.148.14": {
+    "category": "lamp",
+    "name": "HEKTAR floor lamp",
+    "width": 34,
+    "depth": 34,
+    "height": 181,
+    "price": 6990,
+    "quality": 91,
+    "url": "https://www.ikea.com/in/en/p/hektar-floor-lamp-dark-grey-50314814/"
+  },
+  "302.773.94": {
+    "category": "rug",
+    "name": "LOHALS rug (160 × 230 cm)",
+    "width": 160,
+    "depth": 230,
+    "height": 1,
+    "price": 5990,
+    "quality": 87,
+    "url": "https://www.ikea.com/in/en/p/lohals-rug-flatwoven-natural-30277394/"
+  },
+  "305.712.44": {
+    "category": "bed",
+    "name": "SLATTUM upholstered bed frame",
+    "width": 144,
+    "depth": 206,
+    "height": 85,
+    "price": 9990,
+    "quality": 83,
+    "url": "https://www.ikea.com/in/en/p/slattum-upholstered-bed-frame-vissle-dark-grey-30571244/"
+  },
+  "s29416013": {
+    "category": "chair",
+    "name": "ÖRFJÄLL swivel chair",
+    "width": 68,
+    "depth": 68,
+    "height": 93,
+    "price": 7990,
+    "quality": 92,
+    "url": "https://www.ikea.com/in/en/p/oerfjaell-swivel-chair-white-vissle-light-grey-s29416013/"
+  }
+}

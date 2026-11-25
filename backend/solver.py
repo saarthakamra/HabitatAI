@@ -1,0 +1,419 @@
+import json
+from collections import deque
+from math import ceil
+from pathlib import Path
+from time import monotonic
+
+import numpy as np
+from ortools.sat.python import cp_model
+
+PRODUCTS = {
+    'bed-oak': ('bed', 'Platform bed', 158, 205, 92, 25000, 100),
+    'bed-frame': ('bed', 'Compact bed', 145, 198, 78, 19000, 72),
+    'desk-oak': ('desk', 'Oak study desk', 120, 58, 75, 9500, 100),
+    'desk-slim': ('desk', 'Writing desk', 95, 50, 74, 7000, 70),
+    'wardrobe-oak': ('wardrobe', 'Double wardrobe', 150, 58, 205, 19000, 100),
+    'wardrobe-slim': ('wardrobe', 'Slim wardrobe', 90, 53, 195, 10500, 76),
+}
+PRODUCT_FIELDS = ('category', 'name', 'width', 'depth', 'height', 'price', 'quality')
+with Path(__file__).with_name('ikea_india.json').open(encoding='utf-8') as source_file:
+    IKEA_CATALOGUE = json.load(source_file)
+IKEA_PRODUCTS = {sku: tuple(entry[field] for field in PRODUCT_FIELDS)
+                 for sku,entry in IKEA_CATALOGUE.items()}
+PRODUCT_GROUPS = {'demo': PRODUCTS.copy(), 'ikea': IKEA_PRODUCTS}
+PRODUCTS.update(IKEA_PRODUCTS)
+PADDING = 20
+GRID = 5
+
+
+def item_category(instance):
+    return instance.split(':', 1)[0]
+
+
+def instance_ids(categories):
+    counts = {}
+    for category in categories:
+        counts[category] = counts.get(category, 0) + 1
+        yield category if counts[category] == 1 else f'{category}:{counts[category]}'
+
+
+def neighbors(first, second):
+    a,b,c,d = box(first)
+    e,f,g,h = box(second)
+    if PRODUCTS[first['sku']][0] != PRODUCTS[second['sku']][0]:
+        vertical_overlap = min(d,h)-max(b,f)
+        horizontal_overlap = min(c,g)-max(a,e)
+        return ((vertical_overlap >= 10 and (0 <= e-c <= 40 or 0 <= a-g <= 40))
+                or (horizontal_overlap >= 10 and (0 <= f-d <= 40 or 0 <= b-h <= 40)))
+    if first['rotation'] != second['rotation']:
+        return False
+    if first['rotation'] in (0,180):
+        aligned = b == f if first['rotation'] == 0 else d == h
+        return aligned and (0 <= e-c <= 10 or 0 <= a-g <= 10)
+    aligned = c == g if first['rotation'] == 90 else a == e
+    return aligned and (0 <= f-d <= 10 or 0 <= b-h <= 10)
+
+
+def box(item):
+    _, _, w, d, *_ = PRODUCTS[item['sku']]
+    if item['rotation'] % 180:
+        w, d = d, w
+    return item['x'], item['y'], item['x'] + w, item['y'] + d
+
+
+def overlap(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def opening_box(room, door, depth):
+    width, height = room['width'], room['height']
+    a, b = door['start'], door['start'] + door['size']
+    return {
+        'top': (a, 0, b, depth), 'bottom': (a, height-depth, b, height),
+        'left': (0, a, depth, b), 'right': (width-depth, a, width, b)
+    }[door['wall']]
+
+
+def blocked(room, item):
+    x, y, right, bottom = box(item)
+    kind = PRODUCTS[item['sku']][0]
+    if x < 0 or y < 0 or right > room['width'] or bottom > room['height']:
+        return 'This placement crosses the room boundary.'
+    if kind == 'rug':
+        return None
+    for opening in room['openings']:
+        if opening['kind'] == 'door' and overlap(box(item), opening_box(room, opening, opening['size'])):
+            return 'This placement blocks the door swing.'
+        if opening['kind'] == 'window' and PRODUCTS[item['sku']][4] >= 150:
+            if overlap(box(item), opening_box(room, opening, 20)):
+                return 'The wardrobe would block the window.'
+    return None
+
+
+def routes(room, items):
+    entries = items.items() if isinstance(items, dict) else ((None, item) for item in items)
+    width, height = room['width'], room['height']
+    door = next(o for o in room['openings'] if o['kind'] == 'door')
+    x1, y1, x2, y2 = opening_box(room, door, PADDING + GRID)
+    start = (int((x1+x2)/2)//GRID, int((y1+y2)/2)//GRID)
+    cols, rows = ceil(width/GRID), ceil(height/GRID)
+    mask = np.zeros((rows, cols), np.uint8)
+    for item in (items.values() if isinstance(items, dict) else items):
+        if PRODUCTS[item['sku']][0] == 'rug':
+            continue
+        x, y, right, bottom = box(item)
+        mask[max(0, (y-PADDING)//GRID):ceil((bottom+PADDING)/GRID),
+             max(0, (x-PADDING)//GRID):ceil((right+PADDING)/GRID)] = 1
+    for wall, index in [('top', (slice(0, 4), slice(None))), ('bottom', (slice(-4, None), slice(None))),
+                        ('left', (slice(None), slice(0, 4))), ('right', (slice(None), slice(-4, None)))]:
+        if wall != door['wall']:
+            mask[index] = 1
+    if mask[start[1], start[0]]:
+        return None
+    previous = {start: None}
+    queue = deque([start])
+    while queue:
+        x, y = queue.popleft()
+        for nx, ny in ((x+1, y), (x-1, y), (x, y+1), (x, y-1)):
+            if 0 <= nx < cols and 0 <= ny < rows and not mask[ny, nx] and (nx, ny) not in previous:
+                previous[(nx, ny)] = (x, y)
+                queue.append((nx, ny))
+    paths = {}
+    for slot,item in entries:
+        if PRODUCTS[item['sku']][0] == 'rug':
+            continue
+        x, y, right, bottom = box(item)
+        mid_x, mid_y = (x+right)//2, (y+bottom)//2
+        tests = {
+            0: [(p, bottom+PADDING+GRID) for p in range(int(x+15), int(right-10), GRID)],
+            90: [(x-PADDING-GRID, p) for p in range(int(y+15), int(bottom-10), GRID)],
+            180: [(p, y-PADDING-GRID) for p in range(int(x+15), int(right-10), GRID)],
+            270: [(right+PADDING+GRID, p) for p in range(int(y+15), int(bottom-10), GRID)],
+        }
+        category = PRODUCTS[item['sku']][0]
+        targets = tests[item['rotation']]
+        if category in ('bed', 'chair', 'table', 'lamp'):
+            targets = sum(tests.values(), [])
+        target = next(((int(a)//GRID, int(b)//GRID) for a, b in
+                       sorted(targets, key=lambda p: abs(p[0]-mid_x)+abs(p[1]-mid_y))
+                       if (int(a)//GRID, int(b)//GRID) in previous), None)
+        if target is None:
+            return None
+        path = []
+        while target is not None:
+            path.append([target[0]*GRID+GRID/2, target[1]*GRID+GRID/2])
+            target = previous[target]
+        paths[slot or category] = path[::-1]
+    return paths, round(len(previous)*GRID**2/10000, 2)
+
+
+def rug_under(rug, furniture):
+    a,b,c,d = box(rug)
+    e,f,g,h = box(furniture)
+    return min(c,g)-max(a,e)>=30 and min(d,h)-max(b,f)>=30
+
+
+def validate(room, items, adjacent=(), under=()):
+    placements = list(items.values()) if isinstance(items, dict) else items
+    for index, item in enumerate(placements):
+        reason = blocked(room, item)
+        if reason:
+            return {'valid': False, 'message': reason}
+        if any(overlap(box(item), box(other)) and (PRODUCTS[item['sku']][0] == 'rug') == (PRODUCTS[other['sku']][0] == 'rug') for other in placements[:index]):
+            return {'valid': False, 'message': 'This placement overlaps another item.'}
+    for first,second in adjacent:
+        if first not in items or second not in items or not neighbors(items[first],items[second]):
+            return {'valid': False, 'message': 'This placement breaks a side-by-side requirement.'}
+    for rug,furniture in under:
+        if rug not in items or furniture not in items or not rug_under(items[rug],items[furniture]):
+            return {'valid': False, 'message': 'This placement moves the rug out from under its furniture.'}
+    paths = routes(room, items)
+    if paths is None:
+        return {'valid': False, 'message': 'This placement cuts off a furniture access route.'}
+    return {'valid': True, 'routes': paths[0], 'walking_area': paths[1]}
+
+
+def catalogue():
+    result = {sku: dict(zip(PRODUCT_FIELDS, data))
+              for sku, data in PRODUCTS.items()}
+    for sku, entry in IKEA_CATALOGUE.items():
+        result[sku].update(source='IKEA India',url=entry['url'])
+    return result
+
+
+def candidates(room, sku, previous):
+    category, _, w, d, *_ = PRODUCTS[sku]
+    for angle in (0, 90, 180, 270):
+        iw, ih = (d, w) if angle % 180 else (w, d)
+        max_x, max_y = int(room['width']-iw), int(room['height']-ih)
+        if max_x < 0 or max_y < 0:
+            continue
+        points = {(x, y) for x in {0, max_x} for y in range(0, max_y+1, 10)}
+        points |= {(x, y) for x in range(0, max_x+1, 10) for y in {0, max_y}}
+        if category == 'rug':
+            points.update((round(max_x*i/4),round(max_y*j/4)) for i in range(1,4) for j in range(1,4))
+        if previous:
+            points.add((previous['x'], previous['y']))
+        for x, y in sorted(points):
+            item = {'sku': sku, 'x': x, 'y': y, 'rotation': angle}
+            if not blocked(room, item):
+                yield item
+
+
+def changes(before, after):
+    if not before:
+        return []
+    result = [{'category': category, 'text': f"Removed {PRODUCTS[item['sku']][1]}",
+               'saving': PRODUCTS[item['sku']][5]} for category,item in before.items() if category not in after]
+    for category, item in after.items():
+        old = before.get(category)
+        if old == item:
+            continue
+        new_name, price = PRODUCTS[item['sku']][1], PRODUCTS[item['sku']][5]
+        if not old:
+            result.append({'category': category, 'text': f'Added {new_name}', 'saving': -price})
+        elif old['sku'] != item['sku']:
+            result.append({'category': category, 'text': f"Swapped {PRODUCTS[old['sku']][1]} for {new_name}",
+                           'saving': PRODUCTS[old['sku']][5]-price})
+        else:
+            result.append({'category': category, 'text': f'Moved {new_name.lower()}', 'saving': 0})
+    return result
+
+
+def solve(room, budget, required, locked, current, time_limit=3.5, source='demo', prefer_walking=False, minimum_walking=0, adjacent=(), product_choices=None, under=()):
+    product_choices = product_choices or {}
+    slots = list(instance_ids(required))
+    products = PRODUCT_GROUPS[source]
+    deadline = monotonic() + time_limit
+    if any(not any(data[0] == category for data in products.values()) for category in required):
+        return {'status': 'infeasible', 'layouts': []}
+    fixed = {**product_choices, **{slot:item['sku'] for slot,item in locked.items()}}
+    minimum_by_slot = {
+        slot: PRODUCTS[fixed[slot]][5] if slot in fixed else
+        min(data[5] for data in products.values() if data[0] == item_category(slot))
+        for slot in slots
+    }
+    minimum = sum(minimum_by_slot.values())
+    if minimum > budget:
+        return {'status': 'budget', 'minimum': minimum, 'layouts': []}
+    if monotonic() >= deadline:
+        return {'status': 'timeout', 'layouts': []}
+    model = cp_model.CpModel()
+    selected, costs, scores, x_intervals, y_intervals = {}, [], [], [], []
+    door = next(o for o in room['openings'] if o['kind'] == 'door')
+    a,b,c,d = opening_box(room, door, door['size'])
+    door_center = ((a+c)/2, (b+d)/2)
+    geometry_vars = {}
+    rug_x, rug_y = [], []
+    for category in slots:
+        kind = item_category(category)
+        max_price = budget - minimum + minimum_by_slot[category]
+        options = [locked[category]] if category in locked else [
+            item for sku, data in products.items() if data[0] == kind and data[5] <= max_price and (category not in fixed or sku == fixed[category])
+            for item in candidates(room, sku, current.get(category))]
+        options = [item for item in options if not blocked(room, item)]
+        if not options:
+            return {'status': 'infeasible', 'layouts': []}
+        rows = []
+        for index,item in enumerate(options):
+            x, y, right, bottom = box(item)
+            price, quality = PRODUCTS[item['sku']][5:]
+            rotation = item['rotation']
+            backed = {0: y, 90: room['width']-right, 180: room['height']-bottom, 270: x}[rotation]
+            distance = abs((x+right)/2-door_center[0])+abs((y+bottom)/2-door_center[1])
+            score = quality*80 - min(400, backed)*11 + (distance/8 if kind == 'bed' else 0)
+            if category in current:
+                old = current[category]
+                score -= (abs(old['x']-x)+abs(old['y']-y))*3
+                score += 550 if old['sku'] == item['sku'] else 0
+                score += 125 if old['rotation'] == rotation else 0
+            rows.append((index,x,y,right-x,bottom-y,price,int(score),rotation))
+        variables = [model.new_int_var_from_domain(cp_model.Domain.from_values(sorted(set(column))),
+                     f'{category}_{label}') for column,label in zip(zip(*rows),('choice','x','y','w','h','price','score','rotation'))]
+        choice,x,y,w,h,price,score,rotation = variables
+        geometry_vars[category] = x,y,w,h,rotation
+        model.add_allowed_assignments(variables, rows)
+        selected[category] = (choice,options)
+        costs.append(price)
+        scores.append(score)
+        x_group, y_group = (rug_x,rug_y) if kind == 'rug' else (x_intervals,y_intervals)
+        for origin,size,axis,intervals in ((x,w,'x',x_group),(y,h,'y',y_group)):
+            end = model.new_int_var(0,room['width' if axis == 'x' else 'height'],f'{category}_{axis}_end')
+            intervals.append(model.new_interval_var(origin,size,end,f'{category}_{axis}_interval'))
+    for first,second in adjacent:
+        x,y,w,h,rotation = geometry_vars[first]
+        u,v,p,q,other_rotation = geometry_vars[second]
+        cases = []
+        if item_category(first) != item_category(second):
+            for gap, overlaps in (
+                (u-x-w, (y+h-v, v+q-y)), (x-u-p, (y+h-v, v+q-y)),
+                (v-y-h, (x+w-u, u+p-x)), (y-v-q, (x+w-u, u+p-x)),
+            ):
+                case = model.new_bool_var(f'beside_{first}_{second}_{len(cases)}')
+                model.add(gap >= 0).only_enforce_if(case)
+                model.add(gap <= 40).only_enforce_if(case)
+                for projection in overlaps:
+                    model.add(projection >= 10).only_enforce_if(case)
+                cases.append(case)
+            model.add_bool_or(cases)
+            continue
+        model.add(rotation == other_rotation)
+        for angle,back,left,right in (
+            (0,y-v,u-x-w,x-u-p), (180,y+h-v-q,u-x-w,x-u-p),
+            (90,x+w-u-p,v-y-h,y-v-q), (270,x-u,v-y-h,y-v-q),
+        ):
+            for gap in (left,right):
+                case = model.new_bool_var(f'adjacent_{first}_{second}_{len(cases)}')
+                model.add(rotation == angle).only_enforce_if(case)
+                model.add(back == 0).only_enforce_if(case)
+                model.add(gap >= 0).only_enforce_if(case)
+                model.add(gap <= 10).only_enforce_if(case)
+                cases.append(case)
+        model.add_exactly_one(cases)
+    for rug,furniture in under:
+        x,y,w,h,_ = geometry_vars[rug]
+        u,v,p,q,_ = geometry_vars[furniture]
+        for overlap in (x+w-u,u+p-x,y+h-v,v+q-y):
+            model.add(overlap>=30)
+        for length in (w,h,p,q):
+            model.add(length>=30)
+    model.add_no_overlap_2d(x_intervals, y_intervals)
+    if rug_x:
+        model.add_no_overlap_2d(rug_x, rug_y)
+    model.add(sum(costs) <= budget)
+    model.maximize(sum(scores))
+    layouts = []
+    while monotonic() < deadline:
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = max(0.01, min(0.85 if layouts else 2.5, deadline-monotonic()))
+        solver.parameters.stop_after_first_solution = False
+        solver.parameters.num_search_workers = 4
+        status = solver.solve(model)
+        if status == cp_model.UNKNOWN:
+            if not layouts and deadline-monotonic() > .08:
+                continue
+            return {'status': 'ok' if layouts else 'timeout', 'layouts': layouts}
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            return {'status': 'ok' if layouts else 'infeasible', 'layouts': layouts}
+        choice_vars = [choice for choice,_ in selected.values()]
+        chosen = [solver.value(choice) for choice in choice_vars]
+        items = {category:options[index] for (category,(_,options)),index in zip(selected.items(),chosen)}
+        verified = validate(room, items, adjacent, under)
+        model.add_forbidden_assignments(choice_vars,[chosen])
+        if not verified['valid'] or verified['walking_area'] < minimum_walking:
+            continue
+        layouts.append({'items': items, 'total': sum(PRODUCTS[item['sku']][5] for item in items.values()),
+                        'routes': verified['routes'], 'walking_area': verified['walking_area'],
+                        'changes': changes(current, items), 'adjacent': adjacent, 'under': under})
+        if prefer_walking:
+            layouts.sort(key=lambda layout: layout['walking_area'], reverse=True)
+            layouts = layouts[:2]
+            if len(required) == len(locked):
+                return {'status': 'ok', 'layouts': layouts}
+        elif current or len(layouts) == 2 or len(required) == len(locked):
+            return {'status': 'ok', 'layouts': layouts}
+        # Require a visible difference in placement or catalogue selection.
+        near = []
+        for category,(var,options) in selected.items():
+            first = items[category]
+            similar = [i for i,it in enumerate(options) if it['sku'] == first['sku'] and it['rotation'] == first['rotation']
+                       and abs(it['x']-first['x'])+abs(it['y']-first['y']) < 45]
+            same = model.new_bool_var(f'{category}_similar')
+            model.add_linear_expression_in_domain(var,cp_model.Domain.from_values(similar)).only_enforce_if(same)
+            model.add_linear_expression_in_domain(var,cp_model.Domain.from_values(similar).complement()).only_enforce_if(~same)
+            near.append(same)
+        model.add(sum(near) <= len(required)-1)
+    return {'status': 'ok' if layouts else 'timeout', 'layouts': layouts}
+
+
+def solve_decorated(room, budget, required, locked, current, source='demo', prefer_walking=False,
+                    minimum_walking=0, adjacent=(), product_choices=None, under=()):
+    """Keep a feasible base when adding décor, then fit optional pieces in the remaining space."""
+    choices = product_choices or {}
+    if set(current) == set(instance_ids(required)) and all(current.get(slot) == item for slot,item in locked.items()) \
+            and all(current.get(slot,{}).get('sku') == sku for slot,sku in choices.items()):
+        total = sum(PRODUCTS[item['sku']][5] for item in current.values())
+        check = validate(room,current,adjacent,under)
+        if check['valid'] and total <= budget and check['walking_area'] >= minimum_walking:
+            result = {'status':'ok','layouts':[{'items':current,'adjacent':adjacent,'under':under}]}
+        else:
+            result = None
+    else:
+        result = None
+    if result is None:
+        result = solve(room,budget,required,locked,current,source=source,prefer_walking=prefer_walking,
+                       minimum_walking=minimum_walking,adjacent=adjacent,product_choices=choices,under=under)
+    if not result['layouts']:
+        return result
+    layout = result['layouts'][0]
+    items = layout['items'].copy()
+    total = sum(PRODUCTS[item['sku']][5] for item in items.values())
+    present = {item_category(slot) for slot in items}
+    added = 0
+    check = validate(room,items,adjacent,under)
+    deadline = monotonic()+.55
+    for category in ('rug','lamp','table','shelf'):
+        if category in present or len(items)>=12 or monotonic()>=deadline:
+            continue
+        options = sorted(((sku,data) for sku,data in PRODUCT_GROUPS[source].items()
+                          if data[0]==category and data[5]+total<=budget),key=lambda pair:pair[1][5])
+        for sku,data in options:
+            positions = list(candidates(room,sku,None))
+            if category=='rug' and 'bed' in items:
+                positions.sort(key=lambda item:not rug_under(item,items['bed']))
+            elif len(positions)>40:
+                positions=positions[::ceil(len(positions)/40)]
+            for item in positions:
+                if monotonic()>=deadline:
+                    break
+                trial = {**items,category:item}
+                verified = validate(room,trial,adjacent,under)
+                if verified['valid'] and verified['walking_area']>=minimum_walking:
+                    items,check=trial,verified
+                    total+=data[5]
+                    added+=1
+                    break
+            if category in items or monotonic()>=deadline:
+                break
+    return {'status':'ok','layouts':[{**layout,'items':items,'total':total,'routes':check['routes'],
+            'walking_area':check['walking_area'],'changes':changes(current,items),'decorAdded':added}]}

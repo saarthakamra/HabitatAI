@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: habitatai
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/assistant/status
