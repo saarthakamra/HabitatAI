@@ -3,4 +3,15 @@ services:
     name: habitatai
     runtime: docker
     plan: free
-    healthCheckPath: /api/assistant/status
+    healthCheckPath: /healthz
+    envVars:
+      - key: HABITAT_ACCESS_CODE
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: HABITAT_GEMINI_DB
+        value: /tmp/habitat-gemini.sqlite3
+      - key: HABITAT_GEMINI_RPM
+        value: "4"
+      - key: HABITAT_GEMINI_RPD
+        value: "30"

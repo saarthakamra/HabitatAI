@@ -9,12 +9,21 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
+from .access import require_access
 from .assistant import router as assistant_router
 from .solver import PRODUCTS, PRODUCT_GROUPS, catalogue, instance_ids, item_category, solve, solve_decorated, validate
 from .vision import recognize
 
 app = FastAPI(title='HabitatAI')
 app.include_router(assistant_router)
+app.middleware('http')(require_access)
+
+
+@app.get('/healthz')
+def health():
+    return {'status':'ok'}
+
+
 Category = Literal['bed', 'desk', 'wardrobe', 'shelf', 'lamp', 'rug', 'chair', 'table']
 
 
