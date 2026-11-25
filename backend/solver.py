@@ -182,15 +182,15 @@ def catalogue():
     return result
 
 
-def candidates(room, sku, previous):
+def candidates(room, sku, previous, step=10):
     category, _, w, d, *_ = PRODUCTS[sku]
     for angle in (0, 90, 180, 270):
         iw, ih = (d, w) if angle % 180 else (w, d)
         max_x, max_y = int(room['width']-iw), int(room['height']-ih)
         if max_x < 0 or max_y < 0:
             continue
-        points = {(x, y) for x in {0, max_x} for y in range(0, max_y+1, 10)}
-        points |= {(x, y) for x in range(0, max_x+1, 10) for y in {0, max_y}}
+        points = {(x, y) for x in {0, max_x} for y in range(0, max_y+1, step)}
+        points |= {(x, y) for x in range(0, max_x+1, step) for y in {0, max_y}}
         if category == 'rug':
             points.update((round(max_x*i/4),round(max_y*j/4)) for i in range(1,4) for j in range(1,4))
         if previous:
@@ -225,7 +225,8 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     product_choices = product_choices or {}
     slots = list(instance_ids(required))
     products = PRODUCT_GROUPS[source]
-    time_limit = (15 if os.getenv("RENDER") else 3.5) if time_limit is None else time_limit
+    hosted = bool(os.getenv("RENDER"))
+    time_limit = (15 if hosted else 3.5) if time_limit is None else time_limit
     deadline = monotonic() + time_limit
     if any(not any(data[0] == category for data in products.values()) for category in required):
         return {'status': 'infeasible', 'layouts': []}
@@ -252,7 +253,7 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
         max_price = budget - minimum + minimum_by_slot[category]
         options = [locked[category]] if category in locked else [
             item for sku, data in products.items() if data[0] == kind and data[5] <= max_price and (category not in fixed or sku == fixed[category])
-            for item in candidates(room, sku, current.get(category))]
+            for item in candidates(room, sku, current.get(category), 20 if hosted else 10)]
         options = [item for item in options if not blocked(room, item)]
         if not options:
             return {'status': 'infeasible', 'layouts': []}
@@ -329,7 +330,7 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = max(0.01, min(0.85 if layouts else time_limit*.8, deadline-monotonic()))
         solver.parameters.stop_after_first_solution = False
-        solver.parameters.num_search_workers = 4
+        solver.parameters.num_search_workers = 2 if hosted else 4
         status = solver.solve(model)
         if status == cp_model.UNKNOWN:
             if not layouts and deadline-monotonic() > .08:
