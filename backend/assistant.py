@@ -1,6 +1,7 @@
 """Translate a room request into a reviewable proposal with Gemini."""
 from hashlib import sha256
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -155,7 +156,7 @@ def interpret(request: InterpretRequest):
                    data=encoded,
                    headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
     try:
-        with urlopen(call, timeout=12) as response:
+        with urlopen(call, timeout=35 if os.getenv("RENDER") else 12) as response:
             body = json.load(response)
         billed = body.get('usageMetadata',{}).get('totalTokenCount')
         if isinstance(billed,int) and billed >= 0:
@@ -174,7 +175,8 @@ def interpret(request: InterpretRequest):
             429: 'Gemini has reached its free-tier limit. Try again later.',
         }.get(error.code, 'Gemini is temporarily unavailable.')
         raise HTTPException(502, message) from None
-    except (TimeoutError, URLError):
+    except (TimeoutError, URLError) as error:
+        logging.getLogger(__name__).warning("Gemini connection failed: %s",type(getattr(error,"reason",error)).__name__)
         raise HTTPException(502, 'Gemini did not respond. Check your connection or use the offline preview.') from None
     except (KeyError, IndexError, TypeError, ValueError, ValidationError):
         raise HTTPException(502, 'Gemini returned an incomplete proposal. Try rephrasing the request.') from None

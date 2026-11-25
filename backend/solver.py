@@ -1,4 +1,5 @@
 import json
+import os
 from collections import deque
 from math import ceil
 from pathlib import Path
@@ -220,10 +221,11 @@ def changes(before, after):
     return result
 
 
-def solve(room, budget, required, locked, current, time_limit=3.5, source='demo', prefer_walking=False, minimum_walking=0, adjacent=(), product_choices=None, under=()):
+def solve(room, budget, required, locked, current, time_limit=None, source='demo', prefer_walking=False, minimum_walking=0, adjacent=(), product_choices=None, under=()):
     product_choices = product_choices or {}
     slots = list(instance_ids(required))
     products = PRODUCT_GROUPS[source]
+    time_limit = (15 if os.getenv("RENDER") else 3.5) if time_limit is None else time_limit
     deadline = monotonic() + time_limit
     if any(not any(data[0] == category for data in products.values()) for category in required):
         return {'status': 'infeasible', 'layouts': []}
@@ -325,7 +327,7 @@ def solve(room, budget, required, locked, current, time_limit=3.5, source='demo'
     layouts = []
     while monotonic() < deadline:
         solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = max(0.01, min(0.85 if layouts else 2.5, deadline-monotonic()))
+        solver.parameters.max_time_in_seconds = max(0.01, min(0.85 if layouts else time_limit*.8, deadline-monotonic()))
         solver.parameters.stop_after_first_solution = False
         solver.parameters.num_search_workers = 4
         status = solver.solve(model)
