@@ -92,6 +92,29 @@ def blocked(room, item):
     return None
 
 
+def access_points(item):
+    x, y, right, bottom = box(item)
+    # Small lamps and tables have a usable midpoint even when the edge inset spans their footprint.
+    across = range(int(x+15), int(right-10), GRID) or ((x+right)//2,)
+    along = range(int(y+15), int(bottom-10), GRID) or ((y+bottom)//2,)
+    return {
+        0: [(p, bottom+PADDING+GRID) for p in across],
+        90: [(x-PADDING-GRID, p) for p in along],
+        180: [(p, y-PADDING-GRID) for p in across],
+        270: [(right+PADDING+GRID, p) for p in along],
+    }
+
+
+def desk_seat(desk, chair):
+    if chair['rotation'] != (desk['rotation']+180)%360:
+        return False
+    side, forward = relative_to(desk, center(box(chair)))
+    chair_side, toward_desk = relative_to(chair, center(box(desk)))
+    width, desk_depth = PRODUCTS[desk['sku']][2:4]
+    reach = (desk_depth + PRODUCTS[chair['sku']][3])/2 + 40
+    return abs(side) <= width/2 and 0 < forward <= reach and abs(chair_side) <= width/2 and toward_desk > 0
+
+
 def routes(room, items):
     entries = items.items() if isinstance(items, dict) else ((None, item) for item in items)
     width, height = room['width'], room['height']
@@ -126,16 +149,17 @@ def routes(room, items):
             continue
         x, y, right, bottom = box(item)
         mid_x, mid_y = (x+right)//2, (y+bottom)//2
-        tests = {
-            0: [(p, bottom+PADDING+GRID) for p in range(int(x+15), int(right-10), GRID)],
-            90: [(x-PADDING-GRID, p) for p in range(int(y+15), int(bottom-10), GRID)],
-            180: [(p, y-PADDING-GRID) for p in range(int(x+15), int(right-10), GRID)],
-            270: [(right+PADDING+GRID, p) for p in range(int(y+15), int(bottom-10), GRID)],
-        }
+        tests = access_points(item)
         category = PRODUCTS[item['sku']][0]
         targets = tests[item['rotation']]
         if category in ('bed', 'chair', 'table', 'lamp'):
             targets = sum(tests.values(), [])
+        if category == 'desk':
+            for chair in (items.values() if isinstance(items, dict) else items):
+                if PRODUCTS[chair['sku']][0] == 'chair' and desk_seat(item, chair):
+                    # A seated work area can be reached from either side of its chair.
+                    points = access_points(chair)
+                    targets += points[(chair['rotation']+90)%360] + points[(chair['rotation']+270)%360]
         target = next(((int(a)//GRID, int(b)//GRID) for a, b in
                        sorted(targets, key=lambda p: abs(p[0]-mid_x)+abs(p[1]-mid_y))
                        if (int(a)//GRID, int(b)//GRID) in previous), None)
@@ -235,6 +259,77 @@ def changes(before, after):
     return result
 
 
+def back_gap(room, bounds, rotation):
+    x, y, right, bottom = bounds
+    return {0: y, 90: room['width']-right, 180: room['height']-bottom, 270: x}[rotation]
+
+
+def center(bounds):
+    x, y, right, bottom = bounds
+    return (x+right)/2, (y+bottom)/2
+
+
+def relative_to(item, point):
+    """Return sideways and forward distances in the furniture's own coordinates."""
+    x, y = center(box(item))
+    dx, dy = point[0]-x, point[1]-y
+    return {0: (dx,dy), 90: (dy,-dx), 180: (-dx,-dy), 270: (-dy,dx)}[item['rotation']]
+
+
+def placement_score(room, slot, item, items):
+    kind = item_category(slot)
+    bounds = box(item)
+    point = center(bounds)
+    if kind in ('bed', 'wardrobe', 'desk', 'shelf'):
+        return 180 - 4 * back_gap(room, bounds, item['rotation'])
+    bed, desk = items.get('bed'), items.get('desk')
+    if kind == 'chair' and desk and slot == 'chair':
+        side, forward = relative_to(desk, point)
+        chair_side, toward_desk = relative_to(item, center(box(desk)))
+        spaced = (PRODUCTS[desk['sku']][3]+PRODUCTS[item['sku']][3])/2 + 12
+        return 270 - 3*abs(side) - 2*abs(forward-spaced) - 3*abs(chair_side) - 5*max(0,-toward_desk)
+    if kind in ('lamp', 'table') and bed:
+        side, forward = relative_to(bed, point)
+        width, depth = PRODUCTS[bed['sku']][2:4]
+        # Put bedside pieces to either side of the pillow end.
+        score = 210 - 2*abs(abs(side)-(width/2+20)) - 2*abs(forward+depth*.32)
+        seat = items.get('chair:2') if kind == 'lamp' else None
+        if seat:
+            seat_side, seat_forward = relative_to(seat, point)
+            score = max(score, 260 - 2*abs(abs(seat_side)-55) - 2*abs(seat_forward))
+        return score
+    if kind == 'chair':
+        wall_gap = back_gap(room, bounds, item['rotation'])
+        score = 135 - 2*abs(wall_gap-20)
+        if desk:
+            desk_side, desk_forward = relative_to(desk, point)
+            score -= 2*max(0, 170-abs(desk_side)-abs(desk_forward))
+        return score
+    return 0
+
+
+def companion_options(room, sku, items):
+    """Offer spots beside furniture as well as the wall grid."""
+    kind, _, width, depth, *_ = PRODUCTS[sku]
+    if kind not in ('chair', 'lamp', 'table'):
+        return
+    for slot in ('bed', 'desk', 'chair:2'):
+        if slot not in items:
+            continue
+        x, y, right, bottom = box(items[slot])
+        for rotation in (0, 90, 180, 270):
+            w, d = (depth, width) if rotation % 180 else (width, depth)
+            for gap in (10, 25):
+                positions = [(u, v) for u in (x-w-gap, right+gap)
+                             for v in (y, (y+bottom-d)//2, bottom-d)]
+                positions += [(u, v) for u in (x, (x+right-w)//2, right-w)
+                              for v in (y-d-gap, bottom+gap)]
+                for u, v in positions:
+                    item = {'sku':sku, 'x':u, 'y':v, 'rotation':rotation}
+                    if not blocked(room, item):
+                        yield item, box(item), w*d, PRODUCTS[sku][5]
+
+
 def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, under,
                  minimum_walking, deadline, rejections):
     """Try several compact placements before optimizing a large first layout."""
@@ -248,11 +343,14 @@ def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, unde
             bounds = box(item)
             x, y, right, bottom = bounds
             options[slot].append((item, bounds, (right-x)*(bottom-y), PRODUCTS[item['sku']][5]))
+    companions = {'chair':1, 'table':2, 'lamp':3, 'rug':4}
     order = sorted(options, key=lambda slot: (
-        item_category(slot) == 'rug', -min(entry[2] for entry in options[slot])))
+        companions.get(item_category(slot),0), -min(entry[2] for entry in options[slot])))
     reserved = sum(minimum_by_slot[slot] for slot in order)
     locked_cost = sum(PRODUCTS[item['sku']][5] for item in locked.values())
 
+    best, best_score = None, float('-inf')
+    verified_count = 0
     for attempt in range(160):
         if monotonic() >= deadline:
             break
@@ -272,8 +370,13 @@ def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, unde
             elif attempt % 3 == 2:
                 cheapest = min(entry[3] for entry in candidates)
                 candidates = [entry for entry in candidates if entry[3] == cheapest]
-            shuffled = rng.sample(candidates, len(candidates))
-            for item, bounds, _, price in shuffled:
+            if item_category(slot) in ('chair', 'lamp', 'table'):
+                skus = dict.fromkeys(entry[0]['sku'] for entry in candidates)
+                candidates.extend(entry for sku in skus for entry in companion_options(room, sku, items))
+            variation = (40, 100, 185)[attempt % 3]
+            ranked = sorted(candidates, key=lambda entry: (
+                placement_score(room, slot, entry[0], items)+rng.uniform(0, variation)), reverse=True)
+            for item, bounds, _, price in ranked:
                 if any(is_rug == rug and overlap(bounds, other) for other, rug in footprints):
                     continue
                 items[slot] = item
@@ -289,9 +392,15 @@ def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, unde
         else:
             checked = validate(room, items, adjacent, under)
             if checked['valid'] and checked['walking_area'] >= minimum_walking:
-                return layout_result(items, checked, {}, adjacent, under)
-            record_rejection(rejections, checked, minimum_walking)
-    return None
+                score = sum(placement_score(room, slot, item, items) for slot,item in items.items())
+                if score > best_score:
+                    best, best_score = layout_result(items, checked, {}, adjacent, under), score
+                verified_count += 1
+                if verified_count >= 12:
+                    break
+            else:
+                record_rejection(rejections, checked, minimum_walking)
+    return best
 
 
 def layout_result(items, checked, current, adjacent, under):
@@ -352,9 +461,21 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     for category in slots:
         kind = item_category(category)
         max_price = budget - minimum + minimum_by_slot[category]
-        options = [locked[category]] if category in locked else [
-            item for sku, data in products.items() if data[0] == kind and data[5] <= max_price and (category not in fixed or sku == fixed[category])
-            for item in candidates(room, sku, current.get(category), 20 if hosted else 10)]
+        if category in locked:
+            options = [locked[category]]
+        else:
+            skus = [sku for sku, data in products.items() if data[0] == kind and data[5] <= max_price
+                    and (category not in fixed or sku == fixed[category])]
+            options = [item for sku in skus
+                       for item in candidates(room, sku, current.get(category), 20 if hosted else 10)]
+            if current and kind in ('chair', 'lamp', 'table'):
+                seen = {(item['sku'], item['x'], item['y'], item['rotation']) for item in options}
+                for sku in skus:
+                    for item, _, _, _ in companion_options(room, sku, current):
+                        key = (sku, item['x'], item['y'], item['rotation'])
+                        if key not in seen:
+                            options.append(item)
+                            seen.add(key)
         if category in locked:
             reason = blocked(room, locked[category])
             if reason:
@@ -368,9 +489,12 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
             x, y, right, bottom = box(item)
             price, quality = PRODUCTS[item['sku']][5:]
             rotation = item['rotation']
-            backed = {0: y, 90: room['width']-right, 180: room['height']-bottom, 270: x}[rotation]
+            backed = back_gap(room, (x, y, right, bottom), rotation)
             distance = abs((x+right)/2-door_center[0])+abs((y+bottom)/2-door_center[1])
-            score = quality*80 - min(400, backed)*11 + (distance/8 if kind == 'bed' else 0)
+            wall_weight = 45 if kind in ('bed', 'wardrobe', 'desk', 'shelf') else 4
+            score = quality*80 - min(400, backed)*wall_weight + (distance/8 if kind == 'bed' else 0)
+            if current and kind in ('chair', 'lamp', 'table'):
+                score += int(placement_score(room, category, item, current) * 5)
             if category in current:
                 old = current[category]
                 score -= (abs(old['x']-x)+abs(old['y']-y))*3
@@ -432,7 +556,8 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     model.add(sum(costs) <= budget)
     if progress:
         progress('search')
-    if len(slots) >= 6 and len(locked) < len(slots) and not current:
+    needs_companions = any(kind in required for kind in ('chair', 'lamp', 'table'))
+    if (len(slots) >= 6 or needs_companions) and len(locked) < len(slots) and not current:
         quick_deadline = min(monotonic() + (4 if hosted else 1), deadline)
         first_layout = quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent,
                                     under, minimum_walking, quick_deadline, rejections)
@@ -536,6 +661,9 @@ def solve_decorated(room, budget, required, locked, current, source='demo', pref
             positions = list(candidates(room,sku,None))
             if category=='rug' and 'bed' in items:
                 positions.sort(key=lambda item:not rug_under(item,items['bed']))
+            elif category in ('lamp', 'table'):
+                positions.extend(item for item, _, _, _ in companion_options(room, sku, items))
+                positions.sort(key=lambda item:placement_score(room,category,item,items), reverse=True)
             elif len(positions)>40:
                 positions=positions[::ceil(len(positions)/40)]
             for item in positions:
