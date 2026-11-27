@@ -88,7 +88,7 @@ def blocked(room, item):
             return 'This placement blocks the door swing.'
         if opening['kind'] == 'window' and PRODUCTS[item['sku']][4] >= 150:
             if overlap(box(item), opening_box(room, opening, 20)):
-                return 'The wardrobe would block the window.'
+                return 'This placement would block the window.'
     return None
 
 
@@ -269,6 +269,11 @@ def center(bounds):
     return (x+right)/2, (y+bottom)/2
 
 
+def corner_gap(room, bounds):
+    x, y, right, bottom = bounds
+    return min(x, room['width']-right) + min(y, room['height']-bottom)
+
+
 def relative_to(item, point):
     """Return sideways and forward distances in the furniture's own coordinates."""
     x, y = center(box(item))
@@ -288,16 +293,21 @@ def placement_score(room, slot, item, items):
         chair_side, toward_desk = relative_to(item, center(box(desk)))
         spaced = (PRODUCTS[desk['sku']][3]+PRODUCTS[item['sku']][3])/2 + 12
         return 270 - 3*abs(side) - 2*abs(forward-spaced) - 3*abs(chair_side) - 5*max(0,-toward_desk)
-    if kind in ('lamp', 'table') and bed:
-        side, forward = relative_to(bed, point)
-        width, depth = PRODUCTS[bed['sku']][2:4]
-        # Put bedside pieces to either side of the pillow end.
-        score = 210 - 2*abs(abs(side)-(width/2+20)) - 2*abs(forward+depth*.32)
-        seat = items.get('chair:2') if kind == 'lamp' else None
+    if kind in ('lamp', 'table'):
+        bedside = 0
+        if bed:
+            side, forward = relative_to(bed, point)
+            width, depth = PRODUCTS[bed['sku']][2:4]
+            # Put bedside pieces to either side of the pillow end.
+            bedside = 210 - 2*abs(abs(side)-(width/2+20)) - 2*abs(forward+depth*.32)
+        if kind == 'table':
+            return bedside
+        seat = items.get('chair:2')
+        seat_score = 0
         if seat:
             seat_side, seat_forward = relative_to(seat, point)
-            score = max(score, 260 - 2*abs(abs(seat_side)-55) - 2*abs(seat_forward))
-        return score
+            seat_score = 260 - 2*abs(abs(seat_side)-55) - 2*abs(seat_forward)
+        return 260 - 6*min(120, corner_gap(room, bounds)) + max(0, bedside, seat_score)/3
     if kind == 'chair':
         wall_gap = back_gap(room, bounds, item['rotation'])
         score = 135 - 2*abs(wall_gap-20)
@@ -493,7 +503,7 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
             distance = abs((x+right)/2-door_center[0])+abs((y+bottom)/2-door_center[1])
             wall_weight = 45 if kind in ('bed', 'wardrobe', 'desk', 'shelf') else 4
             score = quality*80 - min(400, backed)*wall_weight + (distance/8 if kind == 'bed' else 0)
-            if current and kind in ('chair', 'lamp', 'table'):
+            if kind == 'lamp' or (current and kind in ('chair', 'table')):
                 score += int(placement_score(room, category, item, current) * 5)
             if category in current:
                 old = current[category]

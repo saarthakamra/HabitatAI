@@ -107,6 +107,7 @@ function App() {
   const [productChoices,setProductChoices]=useState<Record<string,string>>({})
   const [layoutContract,setLayoutContract]=useState<number|null>(null)
   const [catalogueQuery,setCatalogueQuery]=useState('')
+  const [catalogueCategory,setCatalogueCategory]=useState<Category|''>('')
   const [cataloguePage,setCataloguePage]=useState(0)
   const [purpose,setPurpose]=useState<Purpose>('bedroom')
   const [paired,setPaired]=useState<Category[]>([])
@@ -134,7 +135,10 @@ function App() {
   const reportBudget=failedAttempt?.cap??(validBudget?budget:acceptedBudget)
   const difference=layout?reportBudget-layout.total:0
   const ikeaProducts=Object.entries(catalogue).filter(([,product])=>product.source==='IKEA India')
-  const matchingProducts=ikeaProducts.filter(([sku,product])=>`${product.name} ${names[product.category]} ${sku}`.toLowerCase().includes(catalogueQuery.trim().toLowerCase()))
+  const catalogueTerm=catalogueQuery.trim().toLowerCase()
+  const matchingProducts=ikeaProducts.filter(([sku,product])=>
+    (!catalogueCategory||product.category===catalogueCategory)&&
+    `${product.name} ${names[product.category]} ${sku}`.toLowerCase().includes(catalogueTerm))
   const pageCount=Math.ceil(matchingProducts.length/cataloguePageSize)
   const currentCataloguePage=Math.max(0,Math.min(cataloguePage,pageCount-1))
   const firstProduct=currentCataloguePage*cataloguePageSize
@@ -507,6 +511,13 @@ function App() {
               setCatalogueQuery(event.target.value)
               setCataloguePage(0)
             }}/>
+            <select className="catalogue-search" aria-label="Filter IKEA furniture by type" value={catalogueCategory} onChange={event=>{
+              setCatalogueCategory(event.target.value as Category|'')
+              setCataloguePage(0)
+            }}>
+              <option value="">All furniture types</option>
+              {categories.map(category=><option key={category} value={category}>{names[category]}</option>)}
+            </select>
             {matchingProducts.length===0&&<p className="micro">No products match your search.</p>}
             {matchingProducts.length>0&&<div className="catalogue-pagination">
               <span className="micro" role="status">{firstProduct+1}–{firstProduct+visibleProducts.length} of {matchingProducts.length}</span>
@@ -540,7 +551,7 @@ function App() {
               </article>
             })}</div>
           </details>}
-          <div className="rail-footer micro">{source==='ikea'?'Prices and photos from IKEA India. Price snapshot: 25 Nov 2026. Mattress, delivery, and assembly are extra. 3D models are illustrations.':'Catalogue prices are demo estimates.'}</div>
+          <div className="rail-footer micro">{source==='ikea'?'Prices and photos from IKEA India. Price snapshots: 25–27 Nov 2026. Mattress, delivery, and assembly are extra. 3D models are illustrations.':'Catalogue prices are demo estimates.'}</div>
         </aside>
       </div>
     </main>
