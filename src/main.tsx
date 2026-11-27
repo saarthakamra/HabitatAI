@@ -217,7 +217,7 @@ function App() {
           setCostEstimate({total:result.minimum,cap:solverBudget,items:result.minimumItems})
         }
         setError(result.status==='budget'&&result.minimum!==undefined?`Required items are ${money(result.minimum-solverBudget)} over the cap. See the cost breakdown.`:
-          result.status==='timeout'?'No layout was verified in time. See the design report for the cost estimate.':
+          result.status==='timeout'?'The search timed out before it could verify a layout. Review the estimate or remove a furniture requirement and retry.':
           request?.preserveWalking?'No layout met the budget and the current walking-area minimum. Review either requirement.':'No valid layout fits these requirements. Try adjusting the room or removing a furniture requirement.')
         return false
       }
@@ -416,7 +416,7 @@ function App() {
             </dl>
             <p className="cost-summary">{costEstimate.total>costEstimate.cap
               ?`At least ${money(costEstimate.total-costEstimate.cap)} over budget`
-              :'The minimum is within budget. No layout was verified at this price.'}</p>
+              :'The minimum is within budget. Placement and walking access remain unverified.'}</p>
           </section>}
           {layout?<div className="rail-body">
             <section className="budget-result">

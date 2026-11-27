@@ -3,6 +3,7 @@ import os
 from collections import deque
 from math import ceil
 from pathlib import Path
+from random import Random
 from time import monotonic
 
 import numpy as np
@@ -234,6 +235,67 @@ def changes(before, after):
     return result
 
 
+def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, under,
+                 minimum_walking, deadline):
+    """Try several compact placements before optimizing a large first layout."""
+    rng = Random(42)
+    options = {}
+    for slot, (_, candidates) in selected.items():
+        if slot in locked:
+            continue
+        options[slot] = []
+        for item in candidates:
+            bounds = box(item)
+            x, y, right, bottom = bounds
+            options[slot].append((item, bounds, (right-x)*(bottom-y), PRODUCTS[item['sku']][5]))
+    order = sorted(options, key=lambda slot: (
+        item_category(slot) == 'rug', -min(entry[2] for entry in options[slot])))
+    reserved = sum(minimum_by_slot[slot] for slot in order)
+    locked_cost = sum(PRODUCTS[item['sku']][5] for item in locked.values())
+
+    for attempt in range(160):
+        if monotonic() >= deadline:
+            break
+        items = dict(locked)
+        footprints = [(box(item), item_category(slot) == 'rug') for slot, item in locked.items()]
+        remaining = budget - locked_cost - reserved
+        for slot in order:
+            is_rug = item_category(slot) == 'rug'
+            price_limit = remaining + minimum_by_slot[slot]
+            candidates = [entry for entry in options[slot] if entry[3] <= price_limit]
+            if not candidates:
+                break
+            # Alternate between compact products and the full catalogue.
+            if attempt % 3:
+                smallest = min(entry[2] for entry in candidates)
+                candidates = [entry for entry in candidates if entry[2] <= smallest * 1.15]
+            shuffled = rng.sample(candidates, len(candidates))
+            for item, bounds, _, price in shuffled:
+                if any(is_rug == rug and overlap(bounds, other) for other, rug in footprints):
+                    continue
+                items[slot] = item
+                if any(a in items and b in items and not neighbors(items[a], items[b]) for a, b in adjacent) or (
+                    any(a in items and b in items and not rug_under(items[a], items[b]) for a, b in under)):
+                    del items[slot]
+                    continue
+                footprints.append((bounds, is_rug))
+                remaining = price_limit - price
+                break
+            else:
+                break
+        else:
+            checked = validate(room, items, adjacent, under)
+            if checked['valid'] and checked['walking_area'] >= minimum_walking:
+                return layout_result(items, checked, {}, adjacent, under)
+    return None
+
+
+def layout_result(items, checked, current, adjacent, under):
+    return {'items': items, 'total': sum(PRODUCTS[item['sku']][5] for item in items.values()),
+            'routes': checked['routes'], 'walking_area': checked['walking_area'],
+            'changes': changes(current, items), 'adjacent': adjacent, 'under': under}
+
+
 def solve(room, budget, required, locked, current, time_limit=None, source='demo', prefer_walking=False, minimum_walking=0, adjacent=(), product_choices=None, under=()):
     product_choices = product_choices or {}
     slots = list(instance_ids(required))
@@ -334,8 +396,16 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     if rug_x:
         model.add_no_overlap_2d(rug_x, rug_y)
     model.add(sum(costs) <= budget)
+    if len(slots) >= 6 and not current:
+        quick_deadline = min(monotonic() + 1, deadline)
+        first_layout = quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent,
+                                    under, minimum_walking, quick_deadline)
+        if first_layout and not prefer_walking:
+            return {'status': 'ok', 'layouts': [first_layout]}
+    else:
+        first_layout = None
     model.maximize(sum(scores))
-    layouts = []
+    layouts = [first_layout] if first_layout else []
     while monotonic() < deadline:
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = max(0.01, min(0.85 if layouts else time_limit*.8, deadline-monotonic()))
@@ -355,9 +425,8 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
         model.add_forbidden_assignments(choice_vars,[chosen])
         if not verified['valid'] or verified['walking_area'] < minimum_walking:
             continue
-        layouts.append({'items': items, 'total': sum(PRODUCTS[item['sku']][5] for item in items.values()),
-                        'routes': verified['routes'], 'walking_area': verified['walking_area'],
-                        'changes': changes(current, items), 'adjacent': adjacent, 'under': under})
+        if not any(layout['items'] == items for layout in layouts):
+            layouts.append(layout_result(items, verified, current, adjacent, under))
         if prefer_walking:
             layouts.sort(key=lambda layout: layout['walking_area'], reverse=True)
             layouts = layouts[:2]
