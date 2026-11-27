@@ -23,6 +23,7 @@ import type { Catalogue, Category, Geometry, Item, Items, Layout, Opening, Plan,
 const Scene = lazy(() => import('./Scene'))
 const icons = {bed:BedDouble,desk:Monitor,wardrobe:Shirt,shelf:BookOpen,lamp:LampFloor,rug:RectangleHorizontal,chair:Armchair,table:Table2}
 const budgetDefault=60000
+const cataloguePageSize=4
 type MinimumItem = {slot:string; sku:string; price:number; locked:boolean; selected:boolean}
 type SolverResult = {status:'ok'|'timeout'|'budget'|'infeasible'; minimum?:number; minimumItems?:MinimumItem[]; layouts:Layout[]}
 type Snapshot = {layout:Layout; budget:number; locked:Items; alternatives:Layout[]; walking:boolean; productChoices:Record<string,string>; paired:Category[]; purpose:Purpose}
@@ -76,6 +77,7 @@ function App() {
   const [productChoices,setProductChoices]=useState<Record<string,string>>({})
   const [layoutContract,setLayoutContract]=useState<number|null>(null)
   const [catalogueQuery,setCatalogueQuery]=useState('')
+  const [cataloguePage,setCataloguePage]=useState(0)
   const [purpose,setPurpose]=useState<Purpose>('bedroom')
   const [paired,setPaired]=useState<Category[]>([])
   const [required,setRequired]=useState<Category[]>(['bed','desk','wardrobe'])
@@ -101,6 +103,10 @@ function App() {
   const difference=layout?reportBudget-layout.total:0
   const ikeaProducts=Object.entries(catalogue).filter(([,product])=>product.source==='IKEA India')
   const matchingProducts=ikeaProducts.filter(([sku,product])=>`${product.name} ${names[product.category]} ${sku}`.toLowerCase().includes(catalogueQuery.trim().toLowerCase()))
+  const pageCount=Math.ceil(matchingProducts.length/cataloguePageSize)
+  const currentCataloguePage=Math.max(0,Math.min(cataloguePage,pageCount-1))
+  const firstProduct=currentCataloguePage*cataloguePageSize
+  const visibleProducts=matchingProducts.slice(firstProduct,firstProduct+cataloguePageSize)
 
   useEffect(()=>{api<{layoutContract?:number}>('assistant/status').then(result=>setLayoutContract(result.layoutContract??0)).catch(()=>setLayoutContract(0))},[])
   useEffect(()=>{api<Catalogue>('catalogue').then(setCatalogue).catch(e=>setError(e.message))},[])
@@ -438,9 +444,19 @@ function App() {
           {plan&&<div className="parse-info"><DoorOpen size={17}/><span>{geometry.openings.filter(o=>o.kind==='door').length} door · {geometry.openings.filter(o=>o.kind==='window').length} window detected or marked</span></div>}</div>:null}
           {source==='ikea'&&<details className="rail-body catalogue-browser" open={!layout}>
             <summary>IKEA India furniture</summary>
-            <input className="catalogue-search" aria-label="Search IKEA furniture" type="search" placeholder="Search IKEA furniture" value={catalogueQuery} onChange={event=>setCatalogueQuery(event.target.value)}/>
+            <input className="catalogue-search" aria-label="Search IKEA furniture" type="search" placeholder="Search IKEA furniture" value={catalogueQuery} onChange={event=>{
+              setCatalogueQuery(event.target.value)
+              setCataloguePage(0)
+            }}/>
             {matchingProducts.length===0&&<p className="micro">No products match your search.</p>}
-            <div className="catalogue-scroll">{matchingProducts.map(([sku,product])=>{
+            {matchingProducts.length>0&&<div className="catalogue-pagination">
+              <span className="micro" role="status">{firstProduct+1}–{firstProduct+visibleProducts.length} of {matchingProducts.length}</span>
+              {pageCount>1&&<div className="catalogue-page-controls" role="group" aria-label="Catalogue pages">
+                <button type="button" className="secondary" disabled={currentCataloguePage===0} onClick={()=>setCataloguePage(currentCataloguePage-1)}>Prev</button>
+                <button type="button" className="secondary" disabled={currentCataloguePage+1>=pageCount} onClick={()=>setCataloguePage(currentCataloguePage+1)}>Next</button>
+              </div>}
+            </div>}
+            <div className="catalogue-cards">{visibleProducts.map(([sku,product])=>{
               const slots=instanceIds(required).filter(slot=>slot.split(':')[0]===product.category)
               const selectedSlots=slots.filter(slot=>productChoices[slot]===sku)
               const available=slots.find(slot=>!locked[slot]&&!productChoices[slot])

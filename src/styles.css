@@ -170,7 +170,15 @@ input[type=number],input[inputmode=numeric],select{border:1px solid var(--line);
 .walking-report svg{vertical-align:middle}
 .walking-report small{display:block;margin-top:4px}
 .catalogue-search{width:100%;border:1px solid var(--line);border-radius:6px;background:#fafafa;padding:7px 8px;margin-bottom:8px}
-.catalogue-scroll{display:grid;gap:10px;max-height:530px;overflow:auto;padding:3px}
+.results{align-self:start;width:100%}
+.results .catalogue-browser{display:block}
+.catalogue-cards{display:grid;gap:10px;padding:3px}
+.catalogue-pagination,.catalogue-page-controls{display:flex;align-items:center;gap:6px}
+.catalogue-pagination{justify-content:space-between;margin:0 3px 8px}
+.catalogue-page-controls button{min-height:30px;font-size:12px}
+@media(max-width:870px){
+  .catalogue-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+}
 .catalogue-browser summary{font-weight:700;font-size:14px;cursor:pointer;margin-bottom:9px}
 
 .catalogue-actions{display:flex;gap:10px;flex-wrap:wrap;padding:4px 3px}
@@ -229,6 +237,7 @@ input[type=number],input[inputmode=numeric],select{border:1px solid var(--line);
   border-radius: 9px;
 }
 .product-photo {
+  position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 4 / 3;
@@ -238,9 +247,12 @@ input[type=number],input[inputmode=numeric],select{border:1px solid var(--line);
   color: #565656;
 }
 .product-photo img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+  padding: 6px;
   object-fit: contain;
   mix-blend-mode: multiply;
 }
