@@ -18,13 +18,24 @@ import type { Purpose } from './purpose'
 import { examples } from './examples'
 import PhotoMapper from './PhotoMapper'
 import { api, categories, instanceIds, money, names, sample, sampleGeometry, walls } from './model'
-import type { Catalogue, Category, Geometry, Item, Items, Layout, Opening, Plan, Point, Room, Routes } from './model'
+import type { Catalogue, Category, Geometry, Item, Items, Layout, Opening, Plan, Point, Product, Room, Routes } from './model'
 
 const Scene = lazy(() => import('./Scene'))
 const icons = {bed:BedDouble,desk:Monitor,wardrobe:Shirt,shelf:BookOpen,lamp:LampFloor,rug:RectangleHorizontal,chair:Armchair,table:Table2}
 const budgetDefault=60000
-type SolverResult = {status:'ok'|'timeout'|'budget'|'infeasible'; minimum?:number; layouts:Layout[]}
+type MinimumItem = {slot:string; sku:string; price:number; locked:boolean; selected:boolean}
+type SolverResult = {status:'ok'|'timeout'|'budget'|'infeasible'; minimum?:number; minimumItems?:MinimumItem[]; layouts:Layout[]}
 type Snapshot = {layout:Layout; budget:number; locked:Items; alternatives:Layout[]; walking:boolean; productChoices:Record<string,string>; paired:Category[]; purpose:Purpose}
+
+function ProductPhoto({product}:{product:Product}) {
+  const [failed,setFailed]=useState(false)
+  const Icon=icons[product.category]
+  return <div className="product-photo">
+    {product.imageUrl&&!failed
+      ?<img src={product.imageUrl} alt="" loading="lazy" decoding="async" onError={()=>setFailed(true)}/>
+      :<span><Icon size={24} aria-hidden="true"/>Photo unavailable</span>}
+  </div>
+}
 
 function initialDarkMode() {
   try {
@@ -60,7 +71,7 @@ function App() {
   const [alternatives,setAlternatives]=useState<Layout[]>([])
   const [source,setSource]=useState<'demo'|'ikea'>('ikea')
   const [walking,setWalking]=useState(false)
-  const [budget,setBudget]=useState(budgetDefault)
+  const [budget,setBudget]=useState<number|''>(budgetDefault)
   const [acceptedBudget,setAcceptedBudget]=useState(budgetDefault)
   const [productChoices,setProductChoices]=useState<Record<string,string>>({})
   const [layoutContract,setLayoutContract]=useState<number|null>(null)
@@ -76,6 +87,7 @@ function App() {
   const [invalid,setInvalid]=useState<Item|null>(null)
   const [busy,setBusy]=useState('')
   const [error,setError]=useState('')
+  const [costEstimate,setCostEstimate]=useState<{total:number; cap:number; items:MinimumItem[]}|null>(null)
   const [help,setHelp]=useState(false)
   const [example,setExample]=useState(0)
   const [photoOpen,setPhotoOpen]=useState(false)
@@ -84,7 +96,9 @@ function App() {
   const done=Boolean(layout&&room)
   const chosen=selected?layout?.items[selected]:undefined
   const chosenProduct=chosen?catalogue[chosen.sku]:null
-  const difference=layout?acceptedBudget-layout.total:0
+  const validBudget=budget!==''&&budget<=1000000
+  const reportBudget=costEstimate?.cap??(validBudget?budget:acceptedBudget)
+  const difference=layout?reportBudget-layout.total:0
   const ikeaProducts=Object.entries(catalogue).filter(([,product])=>product.source==='IKEA India')
   const matchingProducts=ikeaProducts.filter(([sku,product])=>`${product.name} ${names[product.category]} ${sku}`.toLowerCase().includes(catalogueQuery.trim().toLowerCase()))
 
@@ -93,6 +107,7 @@ function App() {
   useEffect(()=>{void import('./Scene')},[])
 
   function beginReview(result:Plan,span?:number) {
+    setCostEstimate(null)
     setPlan(result);setGeometry(result.geometry);setRoom(null);setLayout(null);setAlternatives([])
     setUndo(null);setLocked({});setWalking(false);setSelected(null);setView('plan');setPaths(false);setInvalid(null)
     const {x,y,width}=result.geometry
@@ -151,7 +166,12 @@ function App() {
 
   async function generate(request?:Request):Promise<boolean> {
     const nextBudget=request?.budget??budget
-    const solverBudget=request?.cheaper&&layout?Math.min(nextBudget,layout.total-1):nextBudget
+    setCostEstimate(null)
+    if(nextBudget===''||!Number.isInteger(nextBudget)||nextBudget<0||nextBudget>1000000) {
+      setError('Enter a whole-rupee budget between ₹0 and ₹10,00,000.')
+      return false
+    }
+    const solverBudget=request?.cheaper&&layout?Math.min(nextBudget,Math.max(0,layout.total-1)):nextBudget
     const nextWalking=request?.walking??walking
     const nextRequired=request?categories.flatMap(cat=>request.furniture[cat]==='omit'?[]:
       Array.from({length:request.counts?.[cat]??1},()=>cat)):required
@@ -187,8 +207,11 @@ function App() {
     try {
       const result=await api<SolverResult>('layouts',{room:target,budget:solverBudget,source,required:nextRequired,locked:nextLocked,product_choices:nextChoices,adjacent,under,decorate:request?.decorate??false,prefer_walking:nextWalking,minimum_walking:request?.preserveWalking?layout?.walking_area??0:0,current:layout?.items??{}})
       if(!result.layouts.length) {
-        setError(result.status==='budget'?`Required furniture starts at ${money(result.minimum!)} with your current locks.`:
-          result.status==='timeout'?'No validated layout found in time. Try a higher budget or unlock an item.':
+        if(result.minimum!==undefined&&result.minimumItems) {
+          setCostEstimate({total:result.minimum,cap:solverBudget,items:result.minimumItems})
+        }
+        setError(result.status==='budget'&&result.minimum!==undefined?`Required items are ${money(result.minimum-solverBudget)} over the cap. See the cost breakdown.`:
+          result.status==='timeout'?'No layout was verified in time. See the design report for the cost estimate.':
           request?.preserveWalking?'No layout met the budget and the current walking-area minimum. Review either requirement.':'No valid layout fits these requirements. Try adjusting the room or removing a furniture requirement.')
         return false
       }
@@ -228,7 +251,7 @@ function App() {
 
   function restore() {
     if(!undo) return
-    setLayout(undo.layout);setBudget(undo.budget);setAcceptedBudget(undo.budget);setAlternatives(undo.alternatives)
+    setLayout(undo.layout);setBudget(undo.budget);setAcceptedBudget(undo.budget);setAlternatives(undo.alternatives);setCostEstimate(null)
     setRequired(Object.keys(undo.layout.items).map(slot=>slot.split(':')[0] as Category));setLocked(undo.locked);setProductChoices(undo.productChoices);setPaired(undo.paired);setPurpose(undo.purpose);setWalking(undo.walking);setUndo(null);setError('');setInvalid(null)
   }
 
@@ -300,14 +323,19 @@ function App() {
               </details>
             </section>}
             <section><label className="section-title" htmlFor="budget">Budget cap</label>
-              <div className="budget-field"><span>₹</span><input id="budget" type="number" min="0" max="1000000" step="500" value={budget} onChange={e=>setBudget(Number(e.target.value))}/></div>
-              <div className="budget-presets">{[45000,60000].map(value=><button key={value} className={budget===value?'active':''} onClick={()=>setBudget(value)}>{money(value)}</button>)}</div>
+              <div className="budget-field"><span aria-hidden="true">₹</span><input id="budget" type="text" inputMode="numeric" disabled={Boolean(busy)} value={budget} aria-invalid={!validBudget} aria-describedby={!validBudget?'budget-hint':undefined} onChange={e=>{
+                const value=e.target.value.replace(/[^0-9]/g,'')
+                setBudget(value===''?'':Number(value))
+                setCostEstimate(null);setError('')
+              }}/></div>
+              {!validBudget&&<p className="micro" id="budget-hint">Enter a budget from ₹0 to ₹10,00,000.</p>}
+              <div className="budget-presets">{[45000,60000].map(value=><button key={value} disabled={Boolean(busy)} className={budget===value?'active':''} onClick={()=>{setBudget(value);setCostEstimate(null);setError('')}}>{money(value)}</button>)}</div>
             </section>
             <section><label htmlFor="catalogue" className="section-title">Furniture catalogue</label>
               <select id="catalogue" value={source} disabled={Boolean(busy)} onChange={e=>{
                 const next=e.target.value as 'demo'|'ikea'
                 setSource(next);setProductChoices({});setPaired([]);setPurpose('bedroom');setRequired(['bed','desk','wardrobe']);setLayout(null);setLocked({});setSelected(null);setUndo(null);setAlternatives([])
-                setView('plan');setPaths(false);setInvalid(null);setError('')
+                setView('plan');setPaths(false);setInvalid(null);setError('');setCostEstimate(null)
               }}><option value="demo">HabitatAI demo</option><option value="ikea">IKEA India</option></select>
             </section>
             {source==='ikea'&&<section><label className="section-title" htmlFor="purpose">Room purpose</label>
@@ -343,13 +371,13 @@ function App() {
               })}
             </div></section>
           </div>
-          <div className="rail-footer"><button className="primary full" disabled={Boolean(busy)||!plan} onClick={()=>void generate()}>{done?<RotateCcw size={16}/>:<Layers3 size={17}/>} {done?'Redesign room':room?'Furnish room':'Confirm & furnish'}</button>
+          <div className="rail-footer"><button className="primary full" disabled={Boolean(busy)||!plan||!validBudget} onClick={()=>void generate()}>{done?<RotateCcw size={16}/>:<Layers3 size={17}/>} {done?'Redesign room':room?'Furnish room':'Confirm & furnish'}</button>
           {!plan&&<button className="text-button fallback" onClick={()=>{beginReview(sample,400);setError('')}}>Use pre-confirmed sample</button>}</div>
         </aside>
         <section className="viewport" aria-label="Room viewport">
           <div className="viewport-header"><div><div className="viewport-title">{view==='3d'?'Furnished bedroom':'Bedroom blueprint'}</div><div className="micro">{room?`${(room.width/100).toFixed(2)} × ${(room.height/100).toFixed(2)} m · ${(room.width*room.height/10000).toFixed(1)} m²`:plan?'Review detected geometry':'Sample · rectangular bedroom'}</div></div>
           <div className="view-switch"><button className={view==='plan'?'active':''} onClick={()=>setView('plan')} aria-pressed={view==='plan'}><DraftingCompass size={15}/>Blueprint</button><button disabled={!done} className={view==='3d'?'active':''} onClick={()=>setView('3d')} aria-pressed={view==='3d'}><Box size={15}/>3D</button></div></div>
-          {(plan||room)&&<RequestPanel key={source+'|'+plan?.image} base={{budget,walking,purpose,productChoices,counts:Object.fromEntries(categories.map(cat=>[cat,required.filter(c=>c===cat).length||1])),
+          {(plan||room)&&<RequestPanel key={source+'|'+plan?.image} base={{budget:validBudget?budget:acceptedBudget,walking,purpose,productChoices,counts:Object.fromEntries(categories.map(cat=>[cat,required.filter(c=>c===cat).length||1])),
             under:(layout?.under??[]).map(([a,b])=>[a.split(':')[0] as Category,b.split(':')[0] as Category]),
             beside:(layout?.adjacent??[]).filter(([a,b])=>a.split(':')[0]!==b.split(':')[0]).map(([a,b])=>[a.split(':')[0] as Category,b.split(':')[0] as Category]),
             sideBySide:paired,furniture:Object.fromEntries(categories.map(cat=>[cat,locked[cat]?'lock':required.includes(cat)?'include':'omit'])) as Request['furniture']}} items={layout?.items??{}} catalogue={source==='ikea'?Object.fromEntries(ikeaProducts):{}} total={layout?.total} walkingArea={layout?.walking_area} busy={Boolean(busy)} apply={generate}/>}
@@ -364,17 +392,32 @@ function App() {
             {error&&<div className="error" role="alert"><CircleAlert size={18}/><span>{error}</span><button aria-label="Dismiss message" onClick={()=>{setError('');setInvalid(null)}}>×</button></div>}
           </div>
           <div className="viewport-footer">
-            <div className="micro"><span className="legend-mark"/>{measure?`Select ${points.length===0?'the first':'the second'} reference point`:view==='3d'?'Drag to orbit · Scroll to zoom':done?'Drag furniture to test a placement':room?'Choose furniture and furnish this room':plan?'Blue · confirmed scale reference':'Analyze a plan to trace its geometry'}</div>
+            <div className="micro"><span className="legend-mark"/>{measure?`Select ${points.length===0?'the first':'the second'} reference point`:view==='3d'?'Drag to orbit · Scroll to zoom':done?'Drag furniture to test a placement':room?'Choose furniture and furnish this room':plan?'Confirmed scale reference':'Analyze a plan to trace its geometry'}</div>
             {done&&<button className={`secondary route-button ${paths?'active':''}`} aria-pressed={paths} onClick={()=>{setPaths(!paths);setView('plan')}}><Footprints size={15}/>Check clearances</button>}
           </div>
         </section>
         <aside className="rail results">
           <div className="rail-head"><Layers3 size={17}/><h2>Design report</h2></div>
+          {costEstimate&&<section className="rail-body cost-estimate" aria-label="Attempted design cost breakdown">
+            <h3>Last attempt · requested furniture</h3>
+            <p className="micro">Lowest catalogue prices for these requirements, including locked and selected items. Fit is unverified.</p>
+            <dl className="cost-lines">
+              {costEstimate.items.map(({slot,sku,price,locked:fixed,selected:chosen})=><div key={slot}>
+                <dt>{catalogue[sku]?.name??sku}{fixed?' · Locked':chosen?' · Selected':''}</dt><dd>{money(price)}</dd>
+              </div>)}
+              <div><dt>Minimum total</dt><dd>{money(costEstimate.total)}</dd></div>
+              <div><dt>Budget cap</dt><dd>{money(costEstimate.cap)}</dd></div>
+            </dl>
+            <p className="cost-summary">{costEstimate.total>costEstimate.cap
+              ?`At least ${money(costEstimate.total-costEstimate.cap)} over budget`
+              :'The minimum is within budget. No layout was verified at this price.'}</p>
+          </section>}
           {layout?<div className="rail-body">
             <section className="budget-result">
-              <div className="micro">Estimated furnishing total</div><div className="total">{money(layout.total)}</div>
-              <div className="budget-bar"><span style={{width:Math.min(100,layout.total/Math.max(1,acceptedBudget)*100)+'%'}}/></div>
-              <div className="budget-note"><Check size={14}/>{difference===0?'At the budget cap':`${money(difference)} under ${money(acceptedBudget)}`}</div>
+              <div className="micro">Current layout total</div><div className="total">{money(layout.total)}</div>
+              <div className="budget-bar"><span style={{width:Math.min(100,layout.total/Math.max(1,reportBudget)*100)+'%'}}/></div>
+              <div className="budget-note">{difference<0?<CircleAlert size={14}/>:<Check size={14}/>}
+                {difference===0?'At the budget cap':`${money(Math.abs(difference))} ${difference<0?'over':'under'} ${money(reportBudget)}`}</div>
             </section>
             {alternatives.length>1&&<section><h3>Compare layouts</h3><div className="budget-presets">{alternatives.map((option,i)=><button key={i} disabled={Boolean(busy)||lockedKeys.size>0} className={layout===option?'active':''} onClick={()=>{snapshot();setLayout(option);setSelected(null);setInvalid(null);setError('')}}>Layout {i+1}</button>)}</div></section>}
             <section><h3>Furniture</h3><div className="items">
@@ -382,7 +425,7 @@ function App() {
               <button className="item-pick" onClick={()=>setSelected(cat)}><Icon size={17}/><span><b>{product.name}</b><small>{money(product.price)}{product.source?' · '+cat:''}</small></span></button>
               <button className={`icon-button lock ${lockedKeys.has(cat)?'active':''}`} disabled={Boolean(busy)} title={lockedKeys.has(cat)?'Unlock '+product.name:'Lock '+product.name} aria-label={lockedKeys.has(cat)?'Unlock '+product.name:'Lock '+product.name} aria-pressed={lockedKeys.has(cat)} onClick={()=>toggleLock(cat)}><LockKeyhole size={15}/></button></div>})}
             </div>{chosenProduct&&<div className="dimensions">{chosenProduct.width} × {chosenProduct.depth} × {chosenProduct.height} cm
-              {chosenProduct.url&&<><span className="catalogue-article">Article {chosen?.sku}</span><a className="product-link" href={chosenProduct.url} target="_blank" rel="noopener noreferrer">View on IKEA India <ExternalLink size={12}/></a></>}
+              {chosenProduct.url&&<><ProductPhoto key={chosen?.sku} product={chosenProduct}/><span className="catalogue-article">Article {chosen?.sku}</span><a className="product-link" href={chosenProduct.url} target="_blank" rel="noopener noreferrer">View on IKEA India <ExternalLink size={12}/></a></>}
               </div>}</section>
             <section>{layout.walking_area!==undefined&&<div className="walking-report"><Footprints size={15}/> {layout.walking_area.toFixed(2)} m² of reachable walking area
               {undo?.layout.walking_area!==undefined&&Math.abs(layout.walking_area-undo.layout.walking_area)>=.01&&<small>{layout.walking_area>undo.layout.walking_area?'+':''}{(layout.walking_area-undo.layout.walking_area).toFixed(2)} m² vs. previous layout</small>}</div>}
@@ -397,14 +440,15 @@ function App() {
             <summary>IKEA India furniture</summary>
             <input className="catalogue-search" aria-label="Search IKEA furniture" type="search" placeholder="Search IKEA furniture" value={catalogueQuery} onChange={event=>setCatalogueQuery(event.target.value)}/>
             {matchingProducts.length===0&&<p className="micro">No products match your search.</p>}
-            <div className="items catalogue-scroll">{matchingProducts.map(([sku,product])=>{
-              const Icon=icons[product.category]
+            <div className="catalogue-scroll">{matchingProducts.map(([sku,product])=>{
               const slots=instanceIds(required).filter(slot=>slot.split(':')[0]===product.category)
               const selectedSlots=slots.filter(slot=>productChoices[slot]===sku)
               const available=slots.find(slot=>!locked[slot]&&!productChoices[slot])
-              return <div className="item-row catalogue-row" key={sku}>
-                <a className="item-pick catalogue-preview" href={product.url} target="_blank" rel="noopener noreferrer">
-                  <Icon size={16}/><span><b>{product.name}</b><small>{money(product.price)} · {product.width} × {product.depth} cm</small></span><ExternalLink size={12}/>
+              return <article className="catalogue-card" key={sku}>
+                <a className="catalogue-preview" href={product.url} target="_blank" rel="noopener noreferrer">
+                  <ProductPhoto product={product}/>
+                  <span className="catalogue-card-title"><b>{product.name}</b><ExternalLink size={13} aria-hidden="true"/></span>
+                  <span className="catalogue-card-details"><strong>{money(product.price)}</strong><small>{product.width} × {product.depth} cm</small></span>
                 </a>
                 <div className="catalogue-actions">
                   <button className="text-button" disabled={Boolean(busy)||(!available&&required.length>=12)} onClick={()=>{
@@ -418,10 +462,10 @@ function App() {
                     setProductChoices(remaining)
                   }}>Clear selection ({selectedSlots.length})</button>}
                 </div>
-              </div>
+              </article>
             })}</div>
           </details>}
-          <div className="rail-footer micro">{source==='ikea'?'IKEA India price snapshot · 25 Nov 2026. Mattress, delivery, and assembly are extra. 3D models are illustrations.':'Catalogue prices are demo estimates.'}</div>
+          <div className="rail-footer micro">{source==='ikea'?'Prices and photos from IKEA India. Price snapshot: 25 Nov 2026. Mattress, delivery, and assembly are extra. 3D models are illustrations.':'Catalogue prices are demo estimates.'}</div>
         </aside>
       </div>
     </main>

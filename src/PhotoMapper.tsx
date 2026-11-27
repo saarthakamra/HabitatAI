@@ -83,7 +83,7 @@ export default function PhotoMapper({close,complete}:{close:()=>void;complete:(p
           <img ref={picture} src={url} alt="Room photo for marking floor corners" onError={()=>{setUrl('');setError('This image could not be opened. Try a JPG, PNG, or WebP.')}}/>
           <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
             <polyline points={[...corners,...(corners.length===4?[corners[0]]:[])].map(p=>p.join(',')).join(' ')} stroke="#a6a6a6" strokeWidth="4" fill="none" vectorEffect="non-scaling-stroke"/>
-            <polyline points={jambs.map(p=>p.join(',')).join(' ')} stroke="#fff" strokeWidth="4" strokeDasharray="5 4" fill="none" vectorEffect="non-scaling-stroke"/>
+            <polyline points={jambs.map(p=>p.join(',')).join(' ')} stroke="#f4f4f4" strokeWidth="4" strokeDasharray="5 4" fill="none" vectorEffect="non-scaling-stroke"/>
           </svg>
           {[...corners,...jambs].map(([x,y],i)=><b key={i} className={i>=4?'door-point':''} style={{left:x/10+'%',top:y/10+'%'}}>{i<4?i+1:'D'}</b>)}
         </div>

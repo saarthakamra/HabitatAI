@@ -27,10 +27,10 @@ export function Blueprint({review,design}:{review?:Review;design?:Design}) {
           const [[a,b],[c,d]]=openingPoints(geometry,opening)
           return <line key={index} x1={a} y1={b} x2={c} y2={d} stroke={opening.kind==='door'?'#6c6c6c':'#252525'} strokeWidth="8" strokeLinecap="round"/>
         })}
-        {[[0,0],[geometry.width,0],[0,geometry.height],[geometry.width,geometry.height]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r="4" fill="#252525" stroke="white" strokeWidth="1.5"/>)}
+        {[[0,0],[geometry.width,0],[0,geometry.height],[geometry.width,geometry.height]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r="4" fill="#252525" stroke="#f4f4f4" strokeWidth="1.5"/>)}
       </g>
       {points.length===2&&<line x1={points[0][0]} y1={points[0][1]} x2={points[1][0]} y2={points[1][1]} stroke="#181818" strokeWidth="3"/>}
-      {points.map(([x,y],i)=><g key={i}><circle cx={x} cy={y} r="8" fill="#181818" stroke="white" strokeWidth="2"/><text x={x+12} y={y-8} className="plan-label">{i?'B':'A'}</text></g>)}
+      {points.map(([x,y],i)=><g key={i}><circle cx={x} cy={y} r="8" fill="#181818" stroke="#f4f4f4" strokeWidth="2"/><text x={x+12} y={y-8} className="plan-label">{i?'B':'A'}</text></g>)}
     </g>
   } else if(design) {
     const {room,layout,catalogue,selected,locked,showRoutes,invalid,pick,move}=design
@@ -103,7 +103,7 @@ export function Blueprint({review,design}:{review?:Review;design?:Design}) {
     <defs>
       <pattern id="roomGrid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 H 0 V 10" fill="none" stroke="#808080" opacity=".14" strokeWidth=".7"/></pattern>
       <pattern id="blockedPlacement" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <rect width="6" height="6" fill="#fff" opacity=".75"/>
+        <rect width="6" height="6" fill="#f4f4f4" opacity=".75"/>
         <path d="M 0 0 V 6" stroke="#555" strokeWidth="2"/>
       </pattern>
     </defs>

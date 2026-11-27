@@ -17,6 +17,7 @@ export function RequestPanel({base,items,catalogue,total,walkingArea,busy,apply}
   const [reviewedText,setReviewedText]=useState('')
   const [previous,setPrevious]=useState('')
   const [showFields,setShowFields]=useState(false)
+  const [budgetCleared,setBudgetCleared]=useState(false)
   const [preview,setPreview]=useState<ReturnType<typeof interpret>|null>(null)
   const example=items.desk?'Keep the desk, stay under ₹35,000, and give me more walking space.':'Include a desk, stay under ₹35,000, and give me more walking space.'
   const draft=preview?.request
@@ -25,6 +26,7 @@ export function RequestPanel({base,items,catalogue,total,walkingArea,busy,apply}
   }).catch(()=>{})},[])
   async function parse(value:string,offline=false) {
     const starting=draft??base
+    setBudgetCleared(false)
     setProblem('')
     setReviewedText('')
     const limitation=unsupportedPlacement(value)
@@ -92,12 +94,16 @@ export function RequestPanel({base,items,catalogue,total,walkingArea,busy,apply}
       {draft.beside?.filter(pair=>pair.every(cat=>draft.furniture[cat]!=='omit')).map(([a,b])=><p className="micro" key={a+'|'+b}>{names[a]} beside {names[b]}</p>)}
       {draft.under?.filter(pair=>pair.every(cat=>draft.furniture[cat]!=='omit')).map(([a,b])=><p className="micro" key={a+'|'+b}>{names[a]} under {names[b]}</p>)}
       {preview.notes.map((note,i)=><p className="request-note" key={i}>{note}</p>)}
-      <p className="micro">{money(draft.budget)} cap{draft.cheaper?' · Spend less than current layout':''}{draft.walking?' · Prefer more walking space':''}{draft.preserveWalking?' · Keep current walking area':''}</p>
+      <p className="micro">{budgetCleared?'Enter a budget cap':`${money(draft.budget)} cap`}{draft.cheaper?' · Spend less than current layout':''}{draft.walking?' · Prefer more walking space':''}{draft.preserveWalking?' · Keep current walking area':''}</p>
       {categories.some(category=>draft.furniture[category]==='lock')&&<p className="micro">Keep in place: {categories.filter(category=>draft.furniture[category]==='lock').map(category=>names[category]).join(', ')}</p>}
       {categories.filter(cat=>(draft.counts?.[cat]??1)>1&&draft.furniture[cat]!=='omit').map(cat=><p className="micro" key={cat}>{draft.counts?.[cat]} × {names[cat]}{draft.sideBySide?.includes(cat)?' · side by side':''}</p>)}
       <button className="text-button" aria-expanded={showFields} onClick={()=>setShowFields(!showFields)}>{showFields?'Hide settings':'Edit settings'}</button>
       {showFields&&<><div className="request-fields">
-        <label>Budget cap (₹)<input type="number" min="0" max="1000000" step="1" disabled={busy} value={draft.budget} onChange={e=>setPreview({...preview,request:{...draft,budget:Number(e.target.value)}})}/></label>
+        <label>Budget cap (₹)<input type="text" inputMode="numeric" disabled={busy} value={budgetCleared?'':draft.budget} onChange={e=>{
+          const value=e.target.value.replace(/[^0-9]/g,'')
+          setBudgetCleared(value==='')
+          if(value!=='') setPreview({...preview,request:{...draft,budget:Number(value)}})
+        }}/></label>
         {categories.map(category=><label key={category}>{names[category]}<select disabled={busy} value={draft.furniture[category]} onChange={e=>setPreview({...preview,request:{...draft,
           furniture:{...draft.furniture,[category]:e.target.value as Request['furniture'][typeof category]}}})}>
           <option value="include">Include</option><option value="omit">Omit</option>{items[category]&&<option value="lock">Lock in place</option>}
@@ -112,7 +118,7 @@ export function RequestPanel({base,items,catalogue,total,walkingArea,busy,apply}
       {total!==undefined&&<label className="walking-option"><input type="checkbox" checked={draft.cheaper??false} disabled={busy||reading} onChange={e=>setPreview({...preview,request:{...draft,cheaper:e.target.checked}})}/> Spend less than current layout</label>}
       {walkingArea!==undefined&&<label className="walking-option"><input type="checkbox" checked={draft.preserveWalking??false} disabled={busy||reading} onChange={e=>setPreview({...preview,request:{...draft,preserveWalking:e.target.checked}})}/> Preserve current walking area</label>}</> }
       <div className="request-actions"><button className="text-button" onClick={()=>setPreview(null)} disabled={busy}>Dismiss</button>
-        <button className="primary" disabled={busy||reading||reviewedText!==text||preview.understood===0||!Number.isInteger(draft.budget)||draft.budget<0||draft.budget>1000000||categories.some(c=>draft.furniture[c]!=='omit'&&(!Number.isInteger(draft.counts?.[c]??1)||(draft.counts?.[c]??1)<1||(draft.counts?.[c]??1)>12))||categories.reduce((n,c)=>n+(draft.furniture[c]==='omit'?0:draft.counts?.[c]??1),0)>12||categories.every(c=>draft.furniture[c]==='omit')||categories.some(c=>draft.furniture[c]==='lock'&&!items[c])}
+        <button className="primary" disabled={busy||reading||reviewedText!==text||preview.understood===0||budgetCleared||!Number.isInteger(draft.budget)||draft.budget<0||draft.budget>1000000||categories.some(c=>draft.furniture[c]!=='omit'&&(!Number.isInteger(draft.counts?.[c]??1)||(draft.counts?.[c]??1)<1||(draft.counts?.[c]??1)>12))||categories.reduce((n,c)=>n+(draft.furniture[c]==='omit'?0:draft.counts?.[c]??1),0)>12||categories.every(c=>draft.furniture[c]==='omit')||categories.some(c=>draft.furniture[c]==='lock'&&!items[c])}
           onClick={()=>void apply(draft).then(success=>{if(success){setPreview(null);setText('');setShowFields(false)}})}>Apply & redesign</button>
       </div>
     </div>}

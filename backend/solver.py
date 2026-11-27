@@ -178,8 +178,21 @@ def catalogue():
     result = {sku: dict(zip(PRODUCT_FIELDS, data))
               for sku, data in PRODUCTS.items()}
     for sku, entry in IKEA_CATALOGUE.items():
-        result[sku].update(source='IKEA India',url=entry['url'])
+        result[sku].update(source='IKEA India', url=entry['url'], imageUrl=entry.get('imageUrl'))
     return result
+
+
+def minimum_products(slots, products, locked, product_choices):
+    cheapest = {}
+    for sku, data in products.items():
+        category = data[0]
+        if category not in cheapest or data[5] < products[cheapest[category]][5]:
+            cheapest[category] = sku
+    fixed = {**product_choices, **{slot: item['sku'] for slot, item in locked.items()}}
+    return {
+        slot: fixed.get(slot) or cheapest[item_category(slot)]
+        for slot in slots if slot in fixed or item_category(slot) in cheapest
+    }
 
 
 def candidates(room, sku, previous, step=10):
@@ -231,11 +244,8 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     if any(not any(data[0] == category for data in products.values()) for category in required):
         return {'status': 'infeasible', 'layouts': []}
     fixed = {**product_choices, **{slot:item['sku'] for slot,item in locked.items()}}
-    minimum_by_slot = {
-        slot: PRODUCTS[fixed[slot]][5] if slot in fixed else
-        min(data[5] for data in products.values() if data[0] == item_category(slot))
-        for slot in slots
-    }
+    minimum_by_slot = {slot: PRODUCTS[sku][5] for slot, sku in
+                       minimum_products(slots, products, locked, product_choices).items()}
     minimum = sum(minimum_by_slot.values())
     if minimum > budget:
         return {'status': 'budget', 'minimum': minimum, 'layouts': []}

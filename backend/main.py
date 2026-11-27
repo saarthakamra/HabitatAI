@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from .access import require_access
 from .assistant import router as assistant_router
-from .solver import PRODUCTS, PRODUCT_GROUPS, catalogue, instance_ids, item_category, solve, solve_decorated, validate
+from .solver import PRODUCTS, PRODUCT_GROUPS, catalogue, instance_ids, item_category, minimum_products, solve, solve_decorated, validate
 from .vision import recognize
 
 app = FastAPI(title='HabitatAI')
@@ -165,7 +165,19 @@ def parse(file: UploadFile = File(...)):
 def layouts(request: LayoutRequest):
     data = request.model_dump()
     decorate = data.pop('decorate')
-    return (solve_decorated if decorate else solve)(**data)
+    result = (solve_decorated if decorate else solve)(**data)
+    if not result['layouts']:
+        slots = list(instance_ids(data['required']))
+        lowest = minimum_products(slots, PRODUCT_GROUPS[data['source']],
+                                  data['locked'], data['product_choices'])
+        if len(lowest) == len(slots):
+            result['minimum'] = sum(PRODUCTS[sku][5] for sku in lowest.values())
+            result['minimumItems'] = [
+                {'slot': slot, 'sku': sku, 'price': PRODUCTS[sku][5],
+                 'locked': slot in data['locked'], 'selected': slot in data['product_choices']}
+                for slot, sku in lowest.items()
+            ]
+    return result
 
 
 @app.post('/api/validate-placement')
