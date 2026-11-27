@@ -8,9 +8,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 button,input,select{color:var(--ink)}
 .topbar{height:68px;padding:0 clamp(18px,3.1vw,54px);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;background:#fafafa}
 .identity,.top-right{display:flex;align-items:center;gap:13px}
-.brand-icon{width:40px;height:40px;display:grid;place-items:center;background:#323232;color:#f4f4f4;border-radius:11px}
+.brand-icon{display:block;width:40px;height:40px;flex:none;border:1px solid var(--line);border-radius:9px}
 .identity strong{display:block;font-size:21px;font-weight:700;letter-spacing:-.045em;line-height:1.02}
-.identity strong span{color:#4c4c4c}
 .identity small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
 .course{font-size:13px;font-weight:600;color:#585858}
 .icon-button{width:34px;height:34px;border:1px solid var(--line);background:transparent;border-radius:8px;display:inline-grid;place-items:center;flex:none}
@@ -209,7 +208,7 @@ input[type=number],input[inputmode=numeric],select{border:1px solid var(--line);
 [data-theme="dark"] :is(.topbar,.rail-footer,.request-panel,.photo-dialog header,.photo-dialog footer){background:var(--surface)}
 [data-theme="dark"] :is(.rail,.viewport,.photo-dialog){border-color:var(--line);box-shadow:0 5px 17px #0005}
 [data-theme="dark"] :is(.course,.pipeline,.budget-field span){color:var(--muted)}
-[data-theme="dark"] :is(.identity strong span,.request-heading,.calibrate details,.checks .pair-option,.parse-info,.dimensions){color:var(--accent)}
+[data-theme="dark"] :is(.request-heading,.calibrate details,.checks .pair-option,.parse-info,.dimensions){color:var(--accent)}
 [data-theme="dark"] :is(.project-label,.rail-head svg,.checks svg,.item-pick svg,.budget-note,.validation,.change b,.walking-report){color:var(--status)}
 [data-theme="dark"] .project-label span{background:var(--status)}
 [data-theme="dark"] :is(.pipeline b,.quantity-row,.checks label,.view-switch,.budget-bar){background:var(--raised);border-color:var(--line)}

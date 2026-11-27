@@ -7,7 +7,7 @@ import './styles.css'
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
-  Aperture, BedDouble, BookOpen, Box, Camera, Check, LampFloor, RectangleHorizontal, Armchair, Table2, CircleAlert, DoorOpen, DraftingCompass, ExternalLink, Footprints,
+  BedDouble, BookOpen, Box, Camera, Check, LampFloor, RectangleHorizontal, Armchair, Table2, CircleAlert, DoorOpen, DraftingCompass, ExternalLink, Footprints,
   Layers3, LockKeyhole, Monitor, Moon, Sun, RotateCcw, ScanLine, Shirt, SlidersHorizontal, Upload,
 } from 'lucide-react'
 import { Blueprint } from './Blueprint'
@@ -328,7 +328,7 @@ function App() {
 
   return <div className="app">
     <header className="topbar">
-      <div className="identity"><span className="brand-icon"><Aperture size={22}/></span><div><strong>Habitat<span>AI</span></strong><small>Design studio</small></div></div>
+      <div className="identity"><img className="brand-icon" src="/brand/habitat-mark.svg" alt="" width={40} height={40}/><div><strong>HabitatAI</strong><small>Room Studio</small></div></div>
       <div className="top-right"><span className="course">Samsung Innovation Campus</span>
         <button type="button" className="icon-button theme-toggle" title={darkMode?'Switch to light mode':'Switch to dark mode'}
           aria-label="Dark mode" aria-pressed={darkMode} onClick={toggleTheme}>{darkMode?<Sun size={17}/>:<Moon size={17}/>}</button>
@@ -338,7 +338,7 @@ function App() {
     {photoOpen&&<PhotoMapper close={()=>setPhotoOpen(false)} complete={mapped=>{setPhotoOpen(false);setError('');beginReview(mapped,mapped.geometry.width)}}/>}
     <main className="workspace">
       <div className="project-header">
-        <div><div className="project-label"><span/> BEDROOM PROJECT</div><h1>Room studio</h1></div>
+        <div><div className="project-label"><span/> {purposes[purpose].label.toUpperCase()} PROJECT</div><h1>Room studio</h1></div>
         <div className="pipeline" aria-label="Design progress">
           {[['Analyze',!plan],['Calibrate',Boolean(plan&&!room)],['Furnish',done]].map(([label,active],i)=><span key={String(label)} className={active?'current':''}><b>{i+1}</b>{label}</span>)}
         </div>
@@ -432,7 +432,7 @@ function App() {
           {!plan&&<button className="text-button fallback" onClick={()=>{beginReview(sample,400);setError('')}}>Use pre-confirmed sample</button>}</div>
         </aside>
         <section className="viewport" aria-label="Room viewport">
-          <div className="viewport-header"><div><div className="viewport-title">{view==='3d'?'Furnished bedroom':'Bedroom blueprint'}</div><div className="micro">{room?`${(room.width/100).toFixed(2)} × ${(room.height/100).toFixed(2)} m · ${(room.width*room.height/10000).toFixed(1)} m²`:plan?'Review detected geometry':'Sample · rectangular bedroom'}</div></div>
+          <div className="viewport-header"><div><div className="viewport-title">{view==='3d'?`Furnished ${purposes[purpose].label.toLowerCase()}`:'Room blueprint'}</div><div className="micro">{room?`${(room.width/100).toFixed(2)} × ${(room.height/100).toFixed(2)} m · ${(room.width*room.height/10000).toFixed(1)} m²`:plan?'Review detected geometry':'Sample · rectangular bedroom'}</div></div>
           <div className="view-switch"><button className={view==='plan'?'active':''} onClick={()=>setView('plan')} aria-pressed={view==='plan'}><DraftingCompass size={15}/>Blueprint</button><button disabled={!done} className={view==='3d'?'active':''} onClick={()=>setView('3d')} aria-pressed={view==='3d'}><Box size={15}/>3D</button></div></div>
           {(plan||room)&&<RequestPanel key={source+'|'+plan?.image} base={{budget:validBudget?budget:acceptedBudget,walking,purpose,productChoices,counts:Object.fromEntries(categories.map(cat=>[cat,required.filter(c=>c===cat).length||1])),
             under:(layout?.under??[]).map(([a,b])=>[a.split(':')[0] as Category,b.split(':')[0] as Category]),

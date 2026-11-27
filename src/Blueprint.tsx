@@ -97,7 +97,7 @@ export function Blueprint({review,design}:{review?:Review;design?:Design}) {
       })()}
     </g>
   }
-  return <svg className={review?.measuring?'blueprint measuring':'blueprint'} viewBox="0 0 820 565" aria-label="Bedroom floor plan" onPointerDown={event=>{
+  return <svg className={review?.measuring?'blueprint measuring':'blueprint'} viewBox="0 0 820 565" aria-label="Room floor plan" onPointerDown={event=>{
     if(review?.measuring) review.addPoint(coordinate(event))
   }}>
     <defs>
