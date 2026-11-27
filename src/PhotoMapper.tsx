@@ -9,9 +9,9 @@ function toPlan(room:Room):Plan {
   const mapWidth=width+margin*2,mapHeight=height+margin*2
   const lines=openings.map(o=>{
     const [[x,y],[u,v]]=openingPoints(room,o)
-    return `<path d="M${x} ${y}L${u} ${v}" stroke="#f8f7f1" stroke-width="9"/>`
+    return `<path d="M${x} ${y}L${u} ${v}" stroke="#f7f7f7" stroke-width="9"/>`
   }).join('')
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${mapWidth}" height="${mapHeight}"><rect width="100%" height="100%" fill="#f8f7f1"/><g transform="translate(${margin} ${margin})"><rect width="${width}" height="${height}" fill="none" stroke="#37465c" stroke-width="5"/>${lines}</g></svg>`
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${mapWidth}" height="${mapHeight}"><rect width="100%" height="100%" fill="#f7f7f7"/><g transform="translate(${margin} ${margin})"><rect width="${width}" height="${height}" fill="none" stroke="#444444" stroke-width="5"/>${lines}</g></svg>`
   return {geometry:{...room,x:margin,y:margin},width:mapWidth,height:mapHeight,
     image:'data:image/svg+xml,'+encodeURIComponent(svg),detected:true}
 }
@@ -82,8 +82,8 @@ export default function PhotoMapper({close,complete}:{close:()=>void;complete:(p
         }}>
           <img ref={picture} src={url} alt="Room photo for marking floor corners" onError={()=>{setUrl('');setError('This image could not be opened. Try a JPG, PNG, or WebP.')}}/>
           <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-            <polyline points={[...corners,...(corners.length===4?[corners[0]]:[])].map(p=>p.join(',')).join(' ')} stroke="#72adff" strokeWidth="4" fill="none" vectorEffect="non-scaling-stroke"/>
-            <polyline points={jambs.map(p=>p.join(',')).join(' ')} stroke="#75e3ac" strokeWidth="4" fill="none" vectorEffect="non-scaling-stroke"/>
+            <polyline points={[...corners,...(corners.length===4?[corners[0]]:[])].map(p=>p.join(',')).join(' ')} stroke="#a6a6a6" strokeWidth="4" fill="none" vectorEffect="non-scaling-stroke"/>
+            <polyline points={jambs.map(p=>p.join(',')).join(' ')} stroke="#fff" strokeWidth="4" strokeDasharray="5 4" fill="none" vectorEffect="non-scaling-stroke"/>
           </svg>
           {[...corners,...jambs].map(([x,y],i)=><b key={i} className={i>=4?'door-point':''} style={{left:x/10+'%',top:y/10+'%'}}>{i<4?i+1:'D'}</b>)}
         </div>

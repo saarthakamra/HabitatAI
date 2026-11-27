@@ -25,7 +25,7 @@ function Furnishing({item,data,active,pick}:{item:Item;data:Product;active:boole
   const oak=ikea?'#e4e0d7':item.sku.endsWith('oak')?'#a8744c':'#c4a27f'
   const bed=data.category==='bed', desk=data.category==='desk'
   return <group ref={g} position={initial.current.target} rotation={[0,initial.current.angle,0]} onClick={event=>{event.stopPropagation();pick()}}>
-    {active && <Solid at={[0,.012,0]} size={[w+.06,.02,d+.06]} color="#355db4"/>}
+    {active && <Solid at={[0,.012,0]} size={[w+.06,.02,d+.06]} color="#202020"/>}
     {data.category==='chair'?<>
       <Solid at={[0,.48,0]} size={[w*.74,.085,d*.68]} color="#3b4145"/>
       <Solid at={[0,(h+.5)/2,-d*.29]} size={[w*.72,h-.5,.055]} color="#4d5559"/>
