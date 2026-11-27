@@ -338,7 +338,7 @@ function App() {
     {photoOpen&&<PhotoMapper close={()=>setPhotoOpen(false)} complete={mapped=>{setPhotoOpen(false);setError('');beginReview(mapped,mapped.geometry.width)}}/>}
     <main className="workspace">
       <div className="project-header">
-        <div><div className="project-label"><span/> {purposes[purpose].label.toUpperCase()} PROJECT</div><h1>Room studio</h1></div>
+        <div><div className="project-label">{purposes[purpose].label.toUpperCase()}</div><h1>Room studio</h1></div>
         <div className="pipeline" aria-label="Design progress">
           {[['Analyze',!plan],['Calibrate',Boolean(plan&&!room)],['Furnish',done]].map(([label,active],i)=><span key={String(label)} className={active?'current':''}><b>{i+1}</b>{label}</span>)}
         </div>
@@ -449,7 +449,7 @@ function App() {
             {error&&<div className="error" role="alert"><CircleAlert size={18}/><span>{error}</span><button aria-label="Dismiss message" onClick={()=>{setError('');setInvalid(null)}}>×</button></div>}
           </div>
           <div className="viewport-footer">
-            <div className="micro"><span className="legend-mark"/>{measure?`Select ${points.length===0?'the first':'the second'} reference point`:view==='3d'?'Drag to orbit · Scroll to zoom':done?'Drag furniture to test a placement':room?'Choose furniture and furnish this room':plan?'Confirmed scale reference':'Analyze a plan to trace its geometry'}</div>
+            <div className="micro">{measure?`Select ${points.length===0?'the first':'the second'} reference point`:view==='3d'?'Drag to orbit · Scroll to zoom':done?'Drag furniture to test a placement':room?'Choose furniture and furnish this room':plan?'Confirmed scale reference':'Analyze a plan to trace its geometry'}</div>
             {done&&<button className={`secondary route-button ${paths?'active':''}`} aria-pressed={paths} onClick={()=>{setPaths(!paths);setView('plan')}}><Footprints size={15}/>Check clearances</button>}
           </div>
         </section>
