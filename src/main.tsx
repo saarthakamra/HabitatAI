@@ -17,8 +17,8 @@ import { purposes } from './purpose'
 import type { Purpose } from './purpose'
 import { examples } from './examples'
 import PhotoMapper from './PhotoMapper'
-import { api, categories, instanceIds, money, names, sample, sampleGeometry, walls } from './model'
-import type { Catalogue, Category, Geometry, Item, Items, Layout, Opening, Plan, Point, Product, Room, Routes } from './model'
+import { api, categories, instanceIds, money, names, sample, sampleGeometry, streamLayout, walls } from './model'
+import type { Catalogue, Category, Geometry, Item, Items, Layout, LayoutProgress, Opening, Plan, Point, Product, Room, Routes } from './model'
 
 const Scene = lazy(() => import('./Scene'))
 const icons = {bed:BedDouble,desk:Monitor,wardrobe:Shirt,shelf:BookOpen,lamp:LampFloor,rug:RectangleHorizontal,chair:Armchair,table:Table2}
@@ -27,6 +27,27 @@ const cataloguePageSize=4
 type MinimumItem = {slot:string; sku:string; price:number; locked:boolean; selected:boolean}
 type SolverResult = {status:'ok'|'timeout'|'budget'|'infeasible'; minimum?:number; minimumItems?:MinimumItem[]; layouts:Layout[]}
 type Snapshot = {layout:Layout; budget:number; locked:Items; alternatives:Layout[]; walking:boolean; productChoices:Record<string,string>; paired:Category[]; purpose:Purpose}
+
+const layoutStages = {
+  budget: {step:1, title:'Checking the budget and required pieces', progress:8},
+  options: {step:2, title:'Preparing furniture sizes and placements', progress:24},
+  search: {step:3, title:'Searching for a layout with clear walking routes', progress:34},
+  decor: {step:4, title:'Fitting optional décor', progress:91},
+  report: {step:4, title:'Preparing the design report', progress:97},
+}
+
+function SearchProgress({event}:{event:LayoutProgress}) {
+  const {stage,elapsed,searchLimit}=event
+  const {title,step,progress}=layoutStages[stage]
+  const percent=stage==='search'?progress+Math.round(53*Math.min(1,elapsed/searchLimit)):progress
+  return <div className="layout-progress">
+    <div role="status" className="layout-progress-heading"><span>Step {step} of 4</span><strong>{title}</strong></div>
+    <progress value={percent} max={100} aria-label="Estimated layout progress"/>
+    <div className="layout-progress-time"><span>{elapsed}s elapsed</span>
+      {stage==='search'&&<span>Up to {searchLimit}s for the search</span>}
+    </div>
+  </div>
+}
 
 function ProductPhoto({product}:{product:Product}) {
   const [failed,setFailed]=useState(false)
@@ -88,6 +109,7 @@ function App() {
   const [paths,setPaths]=useState(false)
   const [invalid,setInvalid]=useState<Item|null>(null)
   const [busy,setBusy]=useState('')
+  const [layoutProgress,setLayoutProgress]=useState<LayoutProgress|null>(null)
   const [error,setError]=useState('')
   const [costEstimate,setCostEstimate]=useState<{total:number; cap:number; items:MinimumItem[]}|null>(null)
   const [help,setHelp]=useState(false)
@@ -210,8 +232,9 @@ function App() {
     if(!target) return false
     if(!Object.keys(catalogue).length) {setError('The catalogue did not load. Check that the local API is running and reload the studio.');return false}
     setBusy(layout?'Finding a revised layout':'Finding a furnished layout');setError('');setInvalid(null)
+    setLayoutProgress({stage:'budget',elapsed:0,searchLimit:45})
     try {
-      const result=await api<SolverResult>('layouts',{room:target,budget:solverBudget,source,required:nextRequired,locked:nextLocked,product_choices:nextChoices,adjacent,under,decorate:request?.decorate??false,prefer_walking:nextWalking,minimum_walking:request?.preserveWalking?layout?.walking_area??0:0,current:layout?.items??{}})
+      const result=await streamLayout<SolverResult>({room:target,budget:solverBudget,source,required:nextRequired,locked:nextLocked,product_choices:nextChoices,adjacent,under,decorate:request?.decorate??false,prefer_walking:nextWalking,minimum_walking:request?.preserveWalking?layout?.walking_area??0:0,current:layout?.items??{}},setLayoutProgress)
       if(!result.layouts.length) {
         if(result.minimum!==undefined&&result.minimumItems) {
           setCostEstimate({total:result.minimum,cap:solverBudget,items:result.minimumItems})
@@ -226,7 +249,7 @@ function App() {
       setBudget(nextBudget);setRequired(request?.decorate?Object.keys(result.layouts[0].items).map(slot=>slot.split(':')[0] as Category):nextRequired);setPaired(nextPaired);setProductChoices(nextChoices);setLocked(nextLocked);setWalking(nextWalking)
       setSelected(null);setView('3d');return true
     } catch(e){setError((e as Error).message);return false}
-    finally {setBusy('')}
+    finally {setLayoutProgress(null);setBusy('')}
   }
 
   function minimumCount(category:Category) {
@@ -394,7 +417,7 @@ function App() {
                 if(points.length===1){setPoints([...points,point]);setMeasure(false)}
                 else setPoints([point])
               }}:undefined} design={layout&&room?{room,layout,catalogue,selected,locked:lockedKeys,showRoutes:paths,invalid,pick:setSelected,move}:undefined}/>}
-            {busy&&<div className={`busy ${busy.startsWith('Analyzing')?'scanning':''}`} role="status"><span/><strong>{busy}</strong></div>}
+            {layoutProgress?<SearchProgress event={layoutProgress}/>:busy&&<div className={`busy ${busy.startsWith('Analyzing')?'scanning':''}`} role="status"><span/><strong>{busy}</strong></div>}
             {error&&<div className="error" role="alert"><CircleAlert size={18}/><span>{error}</span><button aria-label="Dismiss message" onClick={()=>{setError('');setInvalid(null)}}>×</button></div>}
           </div>
           <div className="viewport-footer">

@@ -1,11 +1,17 @@
+import asyncio
 import base64
+import json
+import logging
 from pathlib import Path
+from threading import BoundedSemaphore
+from time import monotonic
 from typing import Literal
 
 import cv2
 import numpy as np
 import pymupdf
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
@@ -17,6 +23,9 @@ from .vision import recognize
 app = FastAPI(title='HabitatAI')
 app.include_router(assistant_router)
 app.middleware('http')(require_access)
+logger = logging.getLogger(__name__)
+live_search_slot = BoundedSemaphore(1)
+LIVE_SEARCH_SECONDS = 45
 
 
 @app.get('/healthz')
@@ -163,9 +172,13 @@ def parse(file: UploadFile = File(...)):
 @app.post('/api/layouts')
 @app.post('/layouts')
 def layouts(request: LayoutRequest):
+    return build_layouts(request)
+
+
+def build_layouts(request, **search_options):
     data = request.model_dump()
     decorate = data.pop('decorate')
-    result = (solve_decorated if decorate else solve)(**data)
+    result = (solve_decorated if decorate else solve)(**data, **search_options)
     if not result['layouts']:
         slots = list(instance_ids(data['required']))
         lowest = minimum_products(slots, PRODUCT_GROUPS[data['source']],
@@ -178,6 +191,50 @@ def layouts(request: LayoutRequest):
                 for slot, sku in lowest.items()
             ]
     return result
+
+
+@app.post('/api/layouts/progress')
+async def layout_progress(request: LayoutRequest):
+    async def events():
+        if not live_search_slot.acquire(blocking=False):
+            yield json.dumps({'error': 'Another layout search is running. Try again in a moment.'}) + '\n'
+            return
+
+        loop = asyncio.get_running_loop()
+        updates = asyncio.Queue()
+        started = monotonic()
+
+        def report(stage):
+            loop.call_soon_threadsafe(updates.put_nowait, {'stage': stage})
+
+        def run():
+            try:
+                result = build_layouts(request, time_limit=LIVE_SEARCH_SECONDS, progress=report)
+                report('report')
+                loop.call_soon_threadsafe(updates.put_nowait, {'result': result})
+            except Exception:
+                logger.exception('Live layout search failed')
+                loop.call_soon_threadsafe(updates.put_nowait, {'error': 'The layout search failed. Please try again.'})
+            finally:
+                live_search_slot.release()
+
+        loop.run_in_executor(None, run)
+        stage = 'budget'
+        yield json.dumps({'stage': stage, 'elapsed': 0, 'searchLimit': LIVE_SEARCH_SECONDS}) + '\n'
+        while True:
+            try:
+                update = await asyncio.wait_for(updates.get(), timeout=1)
+            except asyncio.TimeoutError:
+                update = {}
+            if 'result' in update or 'error' in update:
+                yield json.dumps(update) + '\n'
+                return
+            stage = update.get('stage', stage)
+            yield json.dumps({'stage': stage, 'elapsed': int(monotonic()-started),
+                              'searchLimit': LIVE_SEARCH_SECONDS}) + '\n'
+
+    return StreamingResponse(events(), media_type='application/x-ndjson',
+                             headers={'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no'})
 
 
 @app.post('/api/validate-placement')

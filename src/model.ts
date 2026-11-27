@@ -39,6 +39,46 @@ export async function api<T>(name:string, data?:FormData|object):Promise<T> {
   return result
 }
 
+export type LayoutProgress = {
+  stage:'budget'|'options'|'search'|'decor'|'report'
+  elapsed:number
+  searchLimit:number
+}
+
+export async function streamLayout<T>(data:object, onProgress:(event:LayoutProgress)=>void):Promise<T> {
+  const response=await fetch('/api/layouts/progress',{
+    method:'POST',
+    body:JSON.stringify(data),
+    headers:{'Content-Type':'application/json'},
+  })
+  if(!response.ok) {
+    const result=await response.json()
+    throw new Error(typeof result.detail==='string'?result.detail:result.detail?.[0]?.msg||'Could not start the layout search.')
+  }
+  if(!response.body) throw new Error('The browser could not open the layout progress stream.')
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let pending=''
+  try {
+    for(;;) {
+      const {value,done}=await reader.read()
+      if(done) break
+      const lines=(pending+value).split('\n')
+      pending=lines.pop()??''
+      for(const line of lines) {
+        if(!line) continue
+        const event=JSON.parse(line) as LayoutProgress|{result:T}|{error:string}
+        if('error' in event) throw new Error(event.error)
+        if('result' in event) return event.result
+        onProgress(event)
+      }
+    }
+    throw new Error('The connection closed before the search returned a result. Please try again.')
+  } finally {
+    await reader.cancel().catch(()=>{})
+    reader.releaseLock()
+  }
+}
+
 export function instanceIds(required: Category[]): string[] {
   const counts: Partial<Record<Category,number>> = {}
   return required.map(category=>{

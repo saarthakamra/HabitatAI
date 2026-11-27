@@ -296,7 +296,8 @@ def layout_result(items, checked, current, adjacent, under):
             'changes': changes(current, items), 'adjacent': adjacent, 'under': under}
 
 
-def solve(room, budget, required, locked, current, time_limit=None, source='demo', prefer_walking=False, minimum_walking=0, adjacent=(), product_choices=None, under=()):
+def solve(room, budget, required, locked, current, time_limit=None, source='demo', prefer_walking=False,
+          minimum_walking=0, adjacent=(), product_choices=None, under=(), progress=None):
     product_choices = product_choices or {}
     slots = list(instance_ids(required))
     products = PRODUCT_GROUPS[source]
@@ -313,6 +314,8 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
         return {'status': 'budget', 'minimum': minimum, 'layouts': []}
     if monotonic() >= deadline:
         return {'status': 'timeout', 'layouts': []}
+    if progress:
+        progress('options')
     model = cp_model.CpModel()
     selected, costs, scores, x_intervals, y_intervals = {}, [], [], [], []
     door = next(o for o in room['openings'] if o['kind'] == 'door')
@@ -396,6 +399,8 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     if rug_x:
         model.add_no_overlap_2d(rug_x, rug_y)
     model.add(sum(costs) <= budget)
+    if progress:
+        progress('search')
     if len(slots) >= 6 and not current:
         quick_deadline = min(monotonic() + 1, deadline)
         first_layout = quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent,
@@ -406,14 +411,16 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
         first_layout = None
     model.maximize(sum(scores))
     layouts = [first_layout] if first_layout else []
+    search_slice = min(4, time_limit*.8) if progress else time_limit*.8
     while monotonic() < deadline:
         solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = max(0.01, min(0.85 if layouts else time_limit*.8, deadline-monotonic()))
+        solver.parameters.max_time_in_seconds = max(0.01, min(0.85 if layouts else search_slice, deadline-monotonic()))
         solver.parameters.stop_after_first_solution = False
         solver.parameters.num_search_workers = 2 if hosted else 4
         status = solver.solve(model)
         if status == cp_model.UNKNOWN:
             if not layouts and deadline-monotonic() > .08:
+                search_slice *= 2
                 continue
             return {'status': 'ok' if layouts else 'timeout', 'layouts': layouts}
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -449,7 +456,8 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
 
 
 def solve_decorated(room, budget, required, locked, current, source='demo', prefer_walking=False,
-                    minimum_walking=0, adjacent=(), product_choices=None, under=()):
+                    minimum_walking=0, adjacent=(), product_choices=None, under=(),
+                    time_limit=None, progress=None):
     """Keep a feasible base when adding décor, then fit optional pieces in the remaining space."""
     choices = product_choices or {}
     if set(current) == set(instance_ids(required)) and all(current.get(slot) == item for slot,item in locked.items()) \
@@ -464,9 +472,12 @@ def solve_decorated(room, budget, required, locked, current, source='demo', pref
         result = None
     if result is None:
         result = solve(room,budget,required,locked,current,source=source,prefer_walking=prefer_walking,
-                       minimum_walking=minimum_walking,adjacent=adjacent,product_choices=choices,under=under)
+                       minimum_walking=minimum_walking,adjacent=adjacent,product_choices=choices,
+                       under=under,time_limit=time_limit,progress=progress)
     if not result['layouts']:
         return result
+    if progress:
+        progress('decor')
     layout = result['layouts'][0]
     items = layout['items'].copy()
     total = sum(PRODUCTS[item['sku']][5] for item in items.values())

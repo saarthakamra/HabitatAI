@@ -295,3 +295,42 @@ input[type=number],input[inputmode=numeric],select{border:1px solid var(--line);
 }
 .cost-lines dd { margin: 0; font: 11px var(--mono); white-space: nowrap; }
 .cost-summary { margin: 0; font-size: 13px; font-weight: 700; }
+
+.layout-progress {
+  position: absolute;
+  z-index: 2;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, calc(100% - 24px));
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: 0 6px 20px #17171735;
+}
+.layout-progress-heading {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 9px;
+}
+.layout-progress-heading strong { font-size: 14px; }
+.layout-progress-heading span, .layout-progress-time {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.layout-progress progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  appearance: none;
+  color: var(--accent);
+  background: var(--line);
+  border: 0;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.layout-progress progress::-webkit-progress-bar { background: var(--line); }
+.layout-progress progress::-webkit-progress-value { background: var(--accent); transition: width .4s ease; }
+.layout-progress progress::-moz-progress-bar { background: var(--accent); transition: width .4s ease; }
+.layout-progress-time { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }
