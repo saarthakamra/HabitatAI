@@ -1,6 +1,6 @@
 import json
 import os
-from collections import deque
+from collections import Counter, deque
 from math import ceil
 from pathlib import Path
 from random import Random
@@ -111,7 +111,7 @@ def routes(room, items):
         if wall != door['wall']:
             mask[index] = 1
     if mask[start[1], start[0]]:
-        return None
+        return None, 'Furniture leaves too little walking clearance at the entrance.'
     previous = {start: None}
     queue = deque([start])
     while queue:
@@ -140,7 +140,7 @@ def routes(room, items):
                        sorted(targets, key=lambda p: abs(p[0]-mid_x)+abs(p[1]-mid_y))
                        if (int(a)//GRID, int(b)//GRID) in previous), None)
         if target is None:
-            return None
+            return None, f"No clear walking route to {PRODUCTS[item['sku']][1]}."
         path = []
         while target is not None:
             path.append([target[0]*GRID+GRID/2, target[1]*GRID+GRID/2])
@@ -169,10 +169,10 @@ def validate(room, items, adjacent=(), under=()):
     for rug,furniture in under:
         if rug not in items or furniture not in items or not rug_under(items[rug],items[furniture]):
             return {'valid': False, 'message': 'This placement moves the rug out from under its furniture.'}
-    paths = routes(room, items)
+    paths, detail = routes(room, items)
     if paths is None:
-        return {'valid': False, 'message': 'This placement cuts off a furniture access route.'}
-    return {'valid': True, 'routes': paths[0], 'walking_area': paths[1]}
+        return {'valid': False, 'message': detail}
+    return {'valid': True, 'routes': paths, 'walking_area': detail}
 
 
 def catalogue():
@@ -236,7 +236,7 @@ def changes(before, after):
 
 
 def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, under,
-                 minimum_walking, deadline):
+                 minimum_walking, deadline, rejections):
     """Try several compact placements before optimizing a large first layout."""
     rng = Random(42)
     options = {}
@@ -265,10 +265,13 @@ def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, unde
             candidates = [entry for entry in options[slot] if entry[3] <= price_limit]
             if not candidates:
                 break
-            # Alternate between compact products and the full catalogue.
-            if attempt % 3:
+            # Vary the inventory so a compact but expensive SKU cannot dominate the search.
+            if attempt % 3 == 1:
                 smallest = min(entry[2] for entry in candidates)
                 candidates = [entry for entry in candidates if entry[2] <= smallest * 1.15]
+            elif attempt % 3 == 2:
+                cheapest = min(entry[3] for entry in candidates)
+                candidates = [entry for entry in candidates if entry[3] == cheapest]
             shuffled = rng.sample(candidates, len(candidates))
             for item, bounds, _, price in shuffled:
                 if any(is_rug == rug and overlap(bounds, other) for other, rug in footprints):
@@ -287,6 +290,7 @@ def quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent, unde
             checked = validate(room, items, adjacent, under)
             if checked['valid'] and checked['walking_area'] >= minimum_walking:
                 return layout_result(items, checked, {}, adjacent, under)
+            record_rejection(rejections, checked, minimum_walking)
     return None
 
 
@@ -296,6 +300,12 @@ def layout_result(items, checked, current, adjacent, under):
             'changes': changes(current, items), 'adjacent': adjacent, 'under': under}
 
 
+def record_rejection(rejections, checked, minimum_walking):
+    reason = checked.get('message') if not checked['valid'] else (
+        f"Reachable floor area was below the required {minimum_walking:g} m².")
+    rejections[reason] += 1
+
+
 def solve(room, budget, required, locked, current, time_limit=None, source='demo', prefer_walking=False,
           minimum_walking=0, adjacent=(), product_choices=None, under=(), progress=None):
     product_choices = product_choices or {}
@@ -303,17 +313,33 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     products = PRODUCT_GROUPS[source]
     hosted = bool(os.getenv("RENDER"))
     time_limit = (15 if hosted else 3.5) if time_limit is None else time_limit
-    deadline = monotonic() + time_limit
-    if any(not any(data[0] == category for data in products.values()) for category in required):
-        return {'status': 'infeasible', 'layouts': []}
+    started = monotonic()
+    deadline = started + time_limit
+    rejections = Counter()
+
+    def failure(status, reason):
+        return {'status': status, 'layouts': [], 'diagnostic': {
+            'summary': reason, 'seconds': round(monotonic() - started, 1),
+            'rejected': sum(rejections.values()),
+            'reasons': [{'message': message, 'count': count} for message, count in rejections.most_common(3)],
+        }}
+
+    missing = next((category for category in required if not any(
+        data[0] == category for data in products.values())), None)
+    if missing:
+        return failure('infeasible', f'The selected catalogue has no {missing} options.')
     fixed = {**product_choices, **{slot:item['sku'] for slot,item in locked.items()}}
     minimum_by_slot = {slot: PRODUCTS[sku][5] for slot, sku in
                        minimum_products(slots, products, locked, product_choices).items()}
     minimum = sum(minimum_by_slot.values())
     if minimum > budget:
         return {'status': 'budget', 'minimum': minimum, 'layouts': []}
+    floor_area = room['width'] * room['height'] / 10000
+    if minimum_walking > floor_area:
+        return failure('infeasible', f'The request needs {minimum_walking:g} m² of walking space, '
+                       f'but the entire room is only {floor_area:g} m².')
     if monotonic() >= deadline:
-        return {'status': 'timeout', 'layouts': []}
+        return failure('timeout', 'The search stopped before it could prepare placement options.')
     if progress:
         progress('options')
     model = cp_model.CpModel()
@@ -329,9 +355,14 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
         options = [locked[category]] if category in locked else [
             item for sku, data in products.items() if data[0] == kind and data[5] <= max_price and (category not in fixed or sku == fixed[category])
             for item in candidates(room, sku, current.get(category), 20 if hosted else 10)]
-        options = [item for item in options if not blocked(room, item)]
+        if category in locked:
+            reason = blocked(room, locked[category])
+            if reason:
+                return failure('infeasible', f"{PRODUCTS[locked[category]['sku']][1]} is locked. {reason}")
         if not options:
-            return {'status': 'infeasible', 'layouts': []}
+            label = PRODUCTS[fixed[category]][1] if category in fixed else kind
+            return failure('infeasible', f"No allowed placement was found for {label} within the cap. "
+                           "Check its size, the door and window positions, or the selected product.")
         rows = []
         for index,item in enumerate(options):
             x, y, right, bottom = box(item)
@@ -401,10 +432,10 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
     model.add(sum(costs) <= budget)
     if progress:
         progress('search')
-    if len(slots) >= 6 and not current:
-        quick_deadline = min(monotonic() + 1, deadline)
+    if len(slots) >= 6 and len(locked) < len(slots) and not current:
+        quick_deadline = min(monotonic() + (4 if hosted else 1), deadline)
         first_layout = quick_layout(room, selected, minimum_by_slot, budget, locked, adjacent,
-                                    under, minimum_walking, quick_deadline)
+                                    under, minimum_walking, quick_deadline, rejections)
         if first_layout and not prefer_walking:
             return {'status': 'ok', 'layouts': [first_layout]}
     else:
@@ -422,15 +453,22 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
             if not layouts and deadline-monotonic() > .08:
                 search_slice *= 2
                 continue
-            return {'status': 'ok' if layouts else 'timeout', 'layouts': layouts}
+            break
+        if status == cp_model.MODEL_INVALID:
+            return failure('error', 'The placement model could not run for this request.')
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            return {'status': 'ok' if layouts else 'infeasible', 'layouts': layouts}
+            if layouts:
+                return {'status': 'ok', 'layouts': layouts}
+            reason = ('The available combinations were exhausted after clearance checks.'
+                      if rejections else 'No combination of the generated placements met the requested constraints.')
+            return failure('infeasible', reason)
         choice_vars = [choice for choice,_ in selected.values()]
         chosen = [solver.value(choice) for choice in choice_vars]
         items = {category:options[index] for (category,(_,options)),index in zip(selected.items(),chosen)}
         verified = validate(room, items, adjacent, under)
         model.add_forbidden_assignments(choice_vars,[chosen])
         if not verified['valid'] or verified['walking_area'] < minimum_walking:
+            record_rejection(rejections, verified, minimum_walking)
             continue
         if not any(layout['items'] == items for layout in layouts):
             layouts.append(layout_result(items, verified, current, adjacent, under))
@@ -452,7 +490,11 @@ def solve(room, budget, required, locked, current, time_limit=None, source='demo
             model.add_linear_expression_in_domain(var,cp_model.Domain.from_values(similar).complement()).only_enforce_if(~same)
             near.append(same)
         model.add(sum(near) <= len(required)-1)
-    return {'status': 'ok' if layouts else 'timeout', 'layouts': layouts}
+    if layouts:
+        return {'status': 'ok', 'layouts': layouts}
+    reason = ('The search timed out. Candidate layouts failed the checks listed below.'
+              if rejections else 'The search timed out before finding a complete placement it could check.')
+    return failure('timeout', reason)
 
 
 def solve_decorated(room, budget, required, locked, current, source='demo', prefer_walking=False,

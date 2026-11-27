@@ -25,7 +25,16 @@ const icons = {bed:BedDouble,desk:Monitor,wardrobe:Shirt,shelf:BookOpen,lamp:Lam
 const budgetDefault=60000
 const cataloguePageSize=4
 type MinimumItem = {slot:string; sku:string; price:number; locked:boolean; selected:boolean}
-type SolverResult = {status:'ok'|'timeout'|'budget'|'infeasible'; minimum?:number; minimumItems?:MinimumItem[]; layouts:Layout[]}
+type LayoutDiagnostic = {summary:string; seconds:number; rejected:number; reasons:{message:string; count:number}[]}
+type SolverResult = {status:'ok'|'timeout'|'budget'|'infeasible'|'error'; minimum?:number; minimumItems?:MinimumItem[]; layouts:Layout[]; diagnostic?:LayoutDiagnostic}
+type FailedAttempt = {
+  summary:string
+  diagnostic?:LayoutDiagnostic
+  estimate?:{total:number; items:MinimumItem[]}
+  cap:number
+  room:Room
+  rules:string[]
+}
 type Snapshot = {layout:Layout; budget:number; locked:Items; alternatives:Layout[]; walking:boolean; productChoices:Record<string,string>; paired:Category[]; purpose:Purpose}
 
 const layoutStages = {
@@ -111,7 +120,8 @@ function App() {
   const [busy,setBusy]=useState('')
   const [layoutProgress,setLayoutProgress]=useState<LayoutProgress|null>(null)
   const [error,setError]=useState('')
-  const [costEstimate,setCostEstimate]=useState<{total:number; cap:number; items:MinimumItem[]}|null>(null)
+  const [failedAttempt,setFailedAttempt]=useState<FailedAttempt|null>(null)
+  const costEstimate=failedAttempt?.estimate
   const [help,setHelp]=useState(false)
   const [example,setExample]=useState(0)
   const [photoOpen,setPhotoOpen]=useState(false)
@@ -121,7 +131,7 @@ function App() {
   const chosen=selected?layout?.items[selected]:undefined
   const chosenProduct=chosen?catalogue[chosen.sku]:null
   const validBudget=budget!==''&&budget<=1000000
-  const reportBudget=costEstimate?.cap??(validBudget?budget:acceptedBudget)
+  const reportBudget=failedAttempt?.cap??(validBudget?budget:acceptedBudget)
   const difference=layout?reportBudget-layout.total:0
   const ikeaProducts=Object.entries(catalogue).filter(([,product])=>product.source==='IKEA India')
   const matchingProducts=ikeaProducts.filter(([sku,product])=>`${product.name} ${names[product.category]} ${sku}`.toLowerCase().includes(catalogueQuery.trim().toLowerCase()))
@@ -135,7 +145,7 @@ function App() {
   useEffect(()=>{void import('./Scene')},[])
 
   function beginReview(result:Plan,span?:number) {
-    setCostEstimate(null)
+    setFailedAttempt(null)
     setPlan(result);setGeometry(result.geometry);setRoom(null);setLayout(null);setAlternatives([])
     setUndo(null);setLocked({});setWalking(false);setSelected(null);setView('plan');setPaths(false);setInvalid(null)
     const {x,y,width}=result.geometry
@@ -194,7 +204,7 @@ function App() {
 
   async function generate(request?:Request):Promise<boolean> {
     const nextBudget=request?.budget??budget
-    setCostEstimate(null)
+    setFailedAttempt(null)
     if(nextBudget===''||!Number.isInteger(nextBudget)||nextBudget<0||nextBudget>1000000) {
       setError('Enter a whole-rupee budget between ₹0 and ₹10,00,000.')
       return false
@@ -233,15 +243,29 @@ function App() {
     if(!Object.keys(catalogue).length) {setError('The catalogue did not load. Check that the local API is running and reload the studio.');return false}
     setBusy(layout?'Finding a revised layout':'Finding a furnished layout');setError('');setInvalid(null)
     setLayoutProgress({stage:'budget',elapsed:0,searchLimit:45})
+    const minimumWalking=request?.preserveWalking?layout?.walking_area??0:0
     try {
-      const result=await streamLayout<SolverResult>({room:target,budget:solverBudget,source,required:nextRequired,locked:nextLocked,product_choices:nextChoices,adjacent,under,decorate:request?.decorate??false,prefer_walking:nextWalking,minimum_walking:request?.preserveWalking?layout?.walking_area??0:0,current:layout?.items??{}},setLayoutProgress)
+      const result=await streamLayout<SolverResult>({room:target,budget:solverBudget,source,required:nextRequired,locked:nextLocked,product_choices:nextChoices,adjacent,under,decorate:request?.decorate??false,prefer_walking:nextWalking,minimum_walking:minimumWalking,current:layout?.items??{}},setLayoutProgress)
       if(!result.layouts.length) {
-        if(result.minimum!==undefined&&result.minimumItems) {
-          setCostEstimate({total:result.minimum,cap:solverBudget,items:result.minimumItems})
+        const summary=result.status==='budget'&&result.minimum!==undefined
+          ?`Required items are at least ${money(result.minimum-solverBudget)} over the cap.`
+          :result.diagnostic?.summary??'No verified layout was returned.'
+        const slotName=(slot:string)=> {
+          const [category,index]=slot.split(':')
+          return names[category as Category]+(index?` ${index}`:'')
         }
-        setError(result.status==='budget'&&result.minimum!==undefined?`Required items are ${money(result.minimum-solverBudget)} over the cap. See the cost breakdown.`:
-          result.status==='timeout'?'The search timed out before it could verify a layout. Review the estimate or remove a furniture requirement and retry.':
-          request?.preserveWalking?'No layout met the budget and the current walking-area minimum. Review either requirement.':'No valid layout fits these requirements. Try adjusting the room or removing a furniture requirement.')
+        const rules=[
+          ...adjacent.map(([a,b])=>`${slotName(a)} beside ${slotName(b)}`),
+          ...under.map(([a,b])=>`${slotName(a)} under ${slotName(b)}`),
+          ...Object.keys(nextLocked).map(slot=>`${slotName(slot)} locked in place`),
+          ...Object.entries(nextChoices).map(([slot,sku])=>`${slotName(slot)} must use ${catalogue[sku].name}`),
+        ]
+        if(minimumWalking>0) rules.push(`Keep at least ${minimumWalking} m² of reachable floor space`)
+        setFailedAttempt({
+          summary, diagnostic:result.diagnostic, cap:solverBudget, room:target, rules,
+          estimate:result.minimum!==undefined&&result.minimumItems?{total:result.minimum,items:result.minimumItems}:undefined,
+        })
+        setError(summary)
         return false
       }
       snapshot();setRoom(target);setLayout(result.layouts[0]);setAlternatives(result.layouts);setAcceptedBudget(nextBudget)
@@ -280,7 +304,7 @@ function App() {
 
   function restore() {
     if(!undo) return
-    setLayout(undo.layout);setBudget(undo.budget);setAcceptedBudget(undo.budget);setAlternatives(undo.alternatives);setCostEstimate(null)
+    setLayout(undo.layout);setBudget(undo.budget);setAcceptedBudget(undo.budget);setAlternatives(undo.alternatives);setFailedAttempt(null)
     setRequired(Object.keys(undo.layout.items).map(slot=>slot.split(':')[0] as Category));setLocked(undo.locked);setProductChoices(undo.productChoices);setPaired(undo.paired);setPurpose(undo.purpose);setWalking(undo.walking);setUndo(null);setError('');setInvalid(null)
   }
 
@@ -355,16 +379,16 @@ function App() {
               <div className="budget-field"><span aria-hidden="true">₹</span><input id="budget" type="text" inputMode="numeric" disabled={Boolean(busy)} value={budget} aria-invalid={!validBudget} aria-describedby={!validBudget?'budget-hint':undefined} onChange={e=>{
                 const value=e.target.value.replace(/[^0-9]/g,'')
                 setBudget(value===''?'':Number(value))
-                setCostEstimate(null);setError('')
+                setFailedAttempt(null);setError('')
               }}/></div>
               {!validBudget&&<p className="micro" id="budget-hint">Enter a budget from ₹0 to ₹10,00,000.</p>}
-              <div className="budget-presets">{[45000,60000].map(value=><button key={value} disabled={Boolean(busy)} className={budget===value?'active':''} onClick={()=>{setBudget(value);setCostEstimate(null);setError('')}}>{money(value)}</button>)}</div>
+              <div className="budget-presets">{[45000,60000].map(value=><button key={value} disabled={Boolean(busy)} className={budget===value?'active':''} onClick={()=>{setBudget(value);setFailedAttempt(null);setError('')}}>{money(value)}</button>)}</div>
             </section>
             <section><label htmlFor="catalogue" className="section-title">Furniture catalogue</label>
               <select id="catalogue" value={source} disabled={Boolean(busy)} onChange={e=>{
                 const next=e.target.value as 'demo'|'ikea'
                 setSource(next);setProductChoices({});setPaired([]);setPurpose('bedroom');setRequired(['bed','desk','wardrobe']);setLayout(null);setLocked({});setSelected(null);setUndo(null);setAlternatives([])
-                setView('plan');setPaths(false);setInvalid(null);setError('');setCostEstimate(null)
+                setView('plan');setPaths(false);setInvalid(null);setError('');setFailedAttempt(null)
               }}><option value="demo">HabitatAI demo</option><option value="ikea">IKEA India</option></select>
             </section>
             {source==='ikea'&&<section><label className="section-title" htmlFor="purpose">Room purpose</label>
@@ -427,19 +451,31 @@ function App() {
         </section>
         <aside className="rail results">
           <div className="rail-head"><Layers3 size={17}/><h2>Design report</h2></div>
-          {costEstimate&&<section className="rail-body cost-estimate" aria-label="Attempted design cost breakdown">
-            <h3>Last attempt · requested furniture</h3>
+          {failedAttempt&&<section className="rail-body cost-estimate" aria-label="Why the last design failed">
+            <h3>Why it didn’t furnish</h3>
+            <p className="cost-summary">{failedAttempt.summary}</p>
+            <p className="micro">{(failedAttempt.room.width/100).toFixed(2)} × {(failedAttempt.room.height/100).toFixed(2)} m · {money(failedAttempt.cap)} cap
+              {failedAttempt.diagnostic&&` · ${failedAttempt.diagnostic.seconds}s`}</p>
+            {failedAttempt.diagnostic&&failedAttempt.diagnostic.rejected>0&&<>
+              <p className="micro">Failed candidate checks: {failedAttempt.diagnostic.rejected}. Most common reasons:</p>
+              <ul className="micro">{failedAttempt.diagnostic.reasons.map(({message,count})=><li key={message}>{message} ({count})</li>)}</ul>
+            </>}
+            {failedAttempt.rules.length>0&&<>
+              <h3>Placement rules used</h3>
+              <ul className="micro">{failedAttempt.rules.map((rule,index)=><li key={index}>{rule}</li>)}</ul>
+            </>}
+            {costEstimate&&<>
+            <h3>Requested furniture costs</h3>
             <p className="micro">Lowest catalogue prices for these requirements, including locked and selected items. Fit is unverified.</p>
             <dl className="cost-lines">
               {costEstimate.items.map(({slot,sku,price,locked:fixed,selected:chosen})=><div key={slot}>
                 <dt>{catalogue[sku]?.name??sku}{fixed?' · Locked':chosen?' · Selected':''}</dt><dd>{money(price)}</dd>
               </div>)}
               <div><dt>Minimum total</dt><dd>{money(costEstimate.total)}</dd></div>
-              <div><dt>Budget cap</dt><dd>{money(costEstimate.cap)}</dd></div>
+              <div><dt>Budget cap</dt><dd>{money(failedAttempt.cap)}</dd></div>
             </dl>
-            <p className="cost-summary">{costEstimate.total>costEstimate.cap
-              ?`At least ${money(costEstimate.total-costEstimate.cap)} over budget`
-              :'The minimum is within budget. Placement and walking access remain unverified.'}</p>
+            {costEstimate.total<=failedAttempt.cap&&<p className="micro">The minimum is within budget. Placement and walking access remain unverified.</p>}
+            </>}
           </section>}
           {layout?<div className="rail-body">
             <section className="budget-result">
