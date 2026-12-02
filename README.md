@@ -1,5 +1,7 @@
 # HabitatAI
 
+**[Open the live HabitatAI studio ↗](https://habitatai-irzt.onrender.com)**
+
 HabitatAI turns a single bedroom blueprint into a dimensioned 2D plan and an interactive 3D room. The layout solver keeps furniture inside the room and under budget, preserves locked placements, and checks that the entrance and furniture access routes remain usable.
 
 ## Run locally
