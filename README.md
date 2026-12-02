@@ -67,3 +67,17 @@ The IKEA product snapshot lives in `backend/ikea_india.json`. Each record pairs 
 The Docker build bundles the React frontend and FastAPI solver into one service. Render can deploy it from a private GitHub repository. In the Render dashboard, create a Blueprint, connect the repository, and apply `render.yaml`. The default configuration uses the free plan. The deployed URL is public even though the source repository is private.
 
 Render prompts for `HABITAT_ACCESS_CODE` and `GEMINI_API_KEY` when creating the Blueprint. Enter the submission code and Gemini key there. The code unlocks the studio for 24 hours through an HTTP-only cookie. Share the submission URL and code separately. The free service stores Gemini usage and cache data under `/tmp`, which can reset on a restart. For persistence, use a paid persistent disk and point `HABITAT_GEMINI_DB` at a writable path on it.
+
+### Public studio and Gemini limit alerts
+
+Keep the existing access code configured in Render. To enable public access,
+set `RESEND_API_KEY`, `HABITAT_ALERT_FROM` (a sender authorized by Resend),
+and `HABITAT_ALERT_TO` (the alert inbox), then set `HABITAT_PUBLIC_STUDIO=1`.
+Verify that Render passes the visitor address to Uvicorn before enabling public
+access so that the network limit applies per IP.
+
+Public Gemini usage is limited to 10 calls per browser session in a rolling
+24-hour window and two per IP per minute, subject to the app-wide caps.
+Offline request previews remain available. The first blocked request triggers
+an email. Further blocks are counted by reason and can be included in the next
+alert when a block occurs after the one-hour cooldown.

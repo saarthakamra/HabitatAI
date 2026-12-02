@@ -2,11 +2,13 @@
 import hashlib
 import hmac
 import os
+from secrets import token_hex
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 COOKIE = 'habitat_access'
+VISITOR_COOKIE = 'habitat_visitor'
 PUBLIC_BRAND_ASSETS = frozenset(('/brand/habitat-lockup.png', '/brand/habitat-mark.svg'))
 
 
@@ -65,6 +67,32 @@ async def require_access(request: Request, call_next):
         request.method in ('GET', 'HEAD') and request.url.path in PUBLIC_BRAND_ASSETS
     ):
         return await call_next(request)
+    email_configured = all(os.getenv(name) for name in (
+        'RESEND_API_KEY', 'HABITAT_ALERT_FROM', 'HABITAT_ALERT_TO',
+    ))
+    if os.getenv('HABITAT_PUBLIC_STUDIO') == '1' and email_configured:
+        if request.url.path != '/api/assistant/interpret' or request.method != 'POST':
+            return await call_next(request)
+        key = os.getenv('GEMINI_API_KEY', '')
+        if not key:
+            return await call_next(request)
+        raw = request.cookies.get(VISITOR_COOKIE, '')
+        visitor, _, signature = raw.partition('.')
+
+        def sign(value):
+            return hmac.new(key.encode(), value.encode(), hashlib.sha256).hexdigest()
+
+        fresh = len(visitor) != 32 or not hmac.compare_digest(signature.encode(), sign('session:'+visitor).encode())
+        if fresh:
+            visitor = token_hex(16)
+        host = request.client.host if request.client else 'unknown'
+        request.state.gemini_visitor = (visitor, sign('network:'+host))
+        response = await call_next(request)
+        if fresh:
+            response.set_cookie(VISITOR_COOKIE, visitor+'.'+sign('session:'+visitor),
+                                httponly=True, samesite='lax',
+                                secure=request.url.scheme=='https' or bool(os.getenv('RENDER')))
+        return response
     if not code:
         if os.getenv('RENDER') and os.getenv('GEMINI_API_KEY'):
             return JSONResponse({'detail':'Configure the studio access code first.'},status_code=503)

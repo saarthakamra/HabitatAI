@@ -9,10 +9,12 @@ from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request as IncomingRequest
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .solver import PRODUCTS
+from .assistant_alerts import REASONS, record_limit
 
 from . import assistant_usage as usage
 
@@ -109,7 +111,7 @@ def status():
 
 
 @router.post('/interpret', response_model=Proposal)
-def interpret(request: InterpretRequest):
+def interpret(request: InterpretRequest, incoming: IncomingRequest, background: BackgroundTasks):
     key = os.environ.get('GEMINI_API_KEY', '').strip()
     if not key:
         raise HTTPException(503, 'Gemini is not configured. Use the offline preview or start HabitatAI with GEMINI_API_KEY.')
@@ -137,7 +139,8 @@ def interpret(request: InterpretRequest):
     scope = sha256(key.encode()).hexdigest()
     digest = sha256((scope+model).encode()+encoded).hexdigest()
     try:
-        state, entry = usage.reserve(scope,digest,len(encoded)+512)
+        visitor = getattr(incoming.state, 'gemini_visitor', None)
+        state, entry = usage.reserve(scope,digest,len(encoded)+512,visitor)
     except (sqlite3.Error,OSError):
         raise HTTPException(503,'Gemini usage storage is unavailable. Use offline preview.') from None
     if state == 'cached':
@@ -147,8 +150,12 @@ def interpret(request: InterpretRequest):
             'cooldown': 'Gemini has reached its provider limit. Use offline preview or try again later.',
             'duplicate': 'This request is already being interpreted.',
             'limit': 'HabitatAI’s Gemini usage budget has been reached. Use offline preview or try later.',
+            'session_limit': 'This browser session has used its 10 Gemini calls. Use offline preview.',
+            'network_limit': 'Too many Gemini requests from this connection. Try again in a minute or use offline preview.',
         }[state]
-        raise HTTPException(429,message)
+        if state in REASONS:
+            background.add_task(record_limit, state)
+        return JSONResponse({'detail': message}, status_code=429, background=background)
     actual_tokens = None
     cooldown = 0
     proposal = None
@@ -167,12 +174,14 @@ def interpret(request: InterpretRequest):
         if error.code == 429:
             retry = error.headers.get('Retry-After','') if error.headers else ''
             cooldown = min(86400, max(60,int(retry))) if retry.isdecimal() and len(retry) < 7 else 600
+            background.add_task(record_limit, 'cooldown')
+            return JSONResponse({'detail': 'Gemini has reached its provider limit. Use offline preview or try later.'},
+                                status_code=429, background=background)
         message = {
             400: 'Gemini rejected the request. Check your API key and model settings.',
             401: 'Gemini rejected the API key.',
             403: 'Gemini denied access for this API key or project.',
             404: 'This Gemini model is unavailable to your project.',
-            429: 'Gemini has reached its free-tier limit. Try again later.',
         }.get(error.code, 'Gemini is temporarily unavailable.')
         raise HTTPException(502, message) from None
     except (TimeoutError, URLError) as error:

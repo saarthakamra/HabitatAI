@@ -34,6 +34,13 @@ def transaction():
             CREATE INDEX IF NOT EXISTS calls_scope_time ON calls(scope, created);
             CREATE TABLE IF NOT EXISTS proposals (digest TEXT PRIMARY KEY, created REAL, body TEXT);
             CREATE TABLE IF NOT EXISTS cooldowns (scope TEXT PRIMARY KEY, until REAL);
+            CREATE TABLE IF NOT EXISTS public_calls (
+                session TEXT, network TEXT, created REAL
+            );
+            CREATE INDEX IF NOT EXISTS public_session ON public_calls(session, created);
+            CREATE INDEX IF NOT EXISTS public_network ON public_calls(network, created);
+            CREATE TABLE IF NOT EXISTS alert_counts (reason TEXT PRIMARY KEY, count INTEGER);
+            CREATE TABLE IF NOT EXISTS alert_clock (id INTEGER PRIMARY KEY, sent REAL);
         """)
         connection.execute('BEGIN IMMEDIATE')
         yield connection
@@ -50,7 +57,7 @@ def usage_row(connection, scope, now):
     return row
 
 
-def reserve(scope, digest, estimated_tokens):
+def reserve(scope, digest, estimated_tokens, visitor=None):
     now = time()
     rpm, rpd, tpd = limits()
     with transaction() as connection:
@@ -66,8 +73,20 @@ def reserve(scope, digest, estimated_tokens):
                               (digest, now-MINUTE)).fetchone():
             return 'duplicate', None
         day, minute, tokens = usage_row(connection, scope, now)
+        if visitor:
+            session, network = visitor
+            connection.execute('DELETE FROM public_calls WHERE created <= ?', (now-DAY,))
+            used = connection.execute('SELECT count(*) FROM public_calls WHERE session=?', (session,)).fetchone()[0]
+            if used >= 10:
+                return 'session_limit', None
+            used = connection.execute('SELECT count(*) FROM public_calls WHERE network=? AND created>?',
+                                      (network, now-MINUTE)).fetchone()[0]
+            if used >= 2:
+                return 'network_limit', None
         if minute >= rpm or day >= rpd or tokens + estimated_tokens > tpd:
             return 'limit', None
+        if visitor:
+            connection.execute('INSERT INTO public_calls VALUES (?,?,?)', (*visitor, now))
         call = connection.execute('INSERT INTO calls(scope,digest,created,tokens,pending) VALUES(?,?,?,?,1)',
                                   (scope,digest,now,estimated_tokens))
         return 'send', call.lastrowid
