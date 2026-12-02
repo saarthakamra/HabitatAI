@@ -4,6 +4,7 @@ import logging
 import os
 import sqlite3
 from time import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .assistant_usage import transaction
@@ -44,6 +45,7 @@ def record_limit(reason):
         }).encode()
         request = Request('https://api.resend.com/emails', data=body, headers={
             'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
+            'User-Agent': 'HabitatAI/1.0',
         })
         with urlopen(request, timeout=8):
             pass
@@ -51,5 +53,9 @@ def record_limit(reason):
             connection.executemany('UPDATE alert_counts SET count=count-? WHERE reason=?',
                                    [(count, name) for name, count in counts])
             connection.execute('DELETE FROM alert_counts WHERE count<=0')
+    except HTTPError as error:
+        logger.warning('Gemini limit email rejected with HTTP %s', error.code)
+        with transaction() as connection:
+            connection.execute('UPDATE alert_clock SET sent=? WHERE id=1 AND sent=?', (now-3540, now))
     except (OSError, sqlite3.Error) as error:
         logger.warning('Gemini limit email delivery failed: %s', type(error).__name__)
