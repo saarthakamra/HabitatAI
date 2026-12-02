@@ -70,11 +70,12 @@ Render prompts for `HABITAT_ACCESS_CODE` and `GEMINI_API_KEY` when creating the 
 
 ### Public studio and Gemini limit alerts
 
-Keep the existing access code configured in Render. To enable public access,
-set `RESEND_API_KEY`, `HABITAT_ALERT_FROM` (a sender authorized by Resend),
-and `HABITAT_ALERT_TO` (the alert inbox), then set `HABITAT_PUBLIC_STUDIO=1`.
-Verify that Render passes the visitor address to Uvicorn before enabling public
-access so that the network limit applies per IP.
+On Render the studio opens publicly once `RESEND_API_KEY`,
+`HABITAT_ALERT_FROM` (a sender authorized by Resend), and `HABITAT_ALERT_TO`
+(the alert inbox) are configured. Set `HABITAT_PUBLIC_STUDIO=0` to restore
+the access-code page, or set it to `1` to enable public mode locally with
+email configured. Render requests use the client address supplied by Cloudflare
+when available.
 
 Public Gemini usage is limited to 10 calls per browser session in a rolling
 24-hour window and two per IP per minute, subject to the app-wide caps.

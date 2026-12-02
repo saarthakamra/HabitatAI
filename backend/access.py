@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import os
+from ipaddress import ip_address
 from secrets import token_hex
 
 from fastapi import Request
@@ -70,7 +71,9 @@ async def require_access(request: Request, call_next):
     email_configured = all(os.getenv(name) for name in (
         'RESEND_API_KEY', 'HABITAT_ALERT_FROM', 'HABITAT_ALERT_TO',
     ))
-    if os.getenv('HABITAT_PUBLIC_STUDIO') == '1' and email_configured:
+    hosted = bool(os.getenv('RENDER'))
+    public = os.getenv('HABITAT_PUBLIC_STUDIO', '1' if hosted else '0') == '1'
+    if public and email_configured:
         if request.url.path != '/api/assistant/interpret' or request.method != 'POST':
             return await call_next(request)
         key = os.getenv('GEMINI_API_KEY', '')
@@ -86,6 +89,12 @@ async def require_access(request: Request, call_next):
         if fresh:
             visitor = token_hex(16)
         host = request.client.host if request.client else 'unknown'
+        if hosted and request.headers.get('cf-ray'):
+            # Render's public ingress sits behind Cloudflare, which sets this header.
+            try:
+                host = str(ip_address(request.headers.get('cf-connecting-ip', '')))
+            except ValueError:
+                pass
         request.state.gemini_visitor = (visitor, sign('network:'+host))
         response = await call_next(request)
         if fresh:
